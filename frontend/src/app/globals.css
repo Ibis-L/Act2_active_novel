@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: radial-gradient(circle at top, #1b1624 0%, #0d0b10 70%);
+  color: #e8dcc4;
+}
+
+.royal-panel {
+  background: linear-gradient(180deg, rgba(28, 22, 34, 0.94), rgba(16, 13, 21, 0.97));
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+
+.royal-button {
+  background: linear-gradient(180deg, #b88c2a 0%, #8a6418 100%);
+  border: 1px solid #f5d77f;
+  color: #120e07;
+  font-weight: 700;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.royal-button:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.royal-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

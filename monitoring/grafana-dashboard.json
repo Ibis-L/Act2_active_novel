@@ -1,0 +1,56 @@
+{
+  "title": "The Last Crown — Production Observability",
+  "uid": "the-last-crown-prod",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active Matches",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "last_crown_active_matches", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "title": "Active WebSocket Connections",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "last_crown_ws_connections", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "title": "Rate-Limit Rejections (5m)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "increase(last_crown_rate_limit_hits_total[5m])", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "title": "Guardrail Triggers by Category",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "sum by (category) (rate(last_crown_guardrail_triggers_total[1m]))", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "title": "LLM Inference Latency p95 (seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(last_crown_llm_latency_seconds_bucket[5m])))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "LLM Token Throughput",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "targets": [{ "expr": "sum by (provider, kind) (rate(last_crown_llm_tokens_total[1m]))", "refId": "A" }]
+    }
+  ]
+}
