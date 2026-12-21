@@ -1,8 +1,10 @@
 "use client";
 
-import React from "react";
-import { motion } from "framer-motion";
-import { Crown, RotateCcw, Shield } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Crown, FastForward, RotateCcw, Shield } from "lucide-react";
+import NpcPortrait from "@/components/NpcPortrait";
+import { soundEngine } from "@/lib/sound";
 import { PlayerSafeSnapshot } from "@/types/game";
 
 interface Props {
@@ -12,85 +14,301 @@ interface Props {
 
 export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
   const result = snapshot.voting_result;
+  const [stage, setStage] = useState<"gathering" | "voting" | "tiebreak" | "verdict">("gathering");
+  const [revealedCount, setRevealedCount] = useState(0);
+
+  useEffect(() => {
+    if (!result) return;
+
+    // Stage 1: Gathering in Throne Room -> move to Voting
+    if (stage === "gathering") {
+      const t = setTimeout(() => {
+        setStage("voting");
+      }, 2000);
+      return () => clearTimeout(t);
+    }
+
+    // Stage 2: Reveal each of the 6 NPC votes one by one
+    if (stage === "voting") {
+      if (revealedCount < result.npc_votes.length) {
+        const t = setTimeout(() => {
+          soundEngine.playMessageChime();
+          setRevealedCount((c) => c + 1);
+        }, 1250);
+        return () => clearTimeout(t);
+      } else {
+        const t = setTimeout(() => {
+          if (result.rowan_tiebreak_used) {
+            soundEngine.playDoorTransition();
+            setStage("tiebreak");
+          } else {
+            soundEngine.playRoyalFanfare();
+            setStage("verdict");
+          }
+        }, 1100);
+        return () => clearTimeout(t);
+      }
+    }
+
+    // Stage 3 (if 3-3): Sir Rowan Tie-Break -> Verdict
+    if (stage === "tiebreak") {
+      const t = setTimeout(() => {
+        soundEngine.playRoyalFanfare();
+        setStage("verdict");
+      }, 2600);
+      return () => clearTimeout(t);
+    }
+  }, [stage, revealedCount, result]);
+
   if (!result) return null;
 
   const isWinner = result.winner_player_id === snapshot.player.player_id;
+  const revealedVotes = result.npc_votes.slice(0, revealedCount);
+
+  // Live tally from revealed votes so far
+  const myRevealedVotes = revealedVotes.filter(
+    (v) => v.voted_for_player_id === snapshot.player.player_id
+  ).length;
+  const rivalRevealedVotes = revealedVotes.length - myRevealedVotes;
+
+  const handleSkip = () => {
+    setRevealedCount(result.npc_votes.length);
+    setStage("verdict");
+    soundEngine.playRoyalFanfare();
+  };
 
   return (
-    <div className="mx-auto max-w-4xl p-6">
+    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,_#261422_0%,_#0b080e_75%)] p-4 sm:p-6">
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="royal-panel rounded-2xl p-8"
+        className="royal-panel w-full max-w-5xl rounded-2xl p-6 sm:p-8"
       >
-        <div className="text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full border border-gold/50 bg-gold/15 text-gold-bright">
-            <Crown className="h-8 w-8" />
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gold/25 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-gold/60 bg-gold/15 text-gold-bright">
+              <Crown className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-gold">
+                The King&apos;s Throne Room • Succession Ceremony
+              </div>
+              <h2 className="font-serif text-2xl font-bold text-gold-bright">
+                {stage === "gathering"
+                  ? "The Court Gathers Before the Throne..."
+                  : stage === "voting"
+                    ? "The Six Pillars Cast Their Votes"
+                    : stage === "tiebreak"
+                      ? "Deadlock 3–3 — The King Summons Sir Rowan"
+                      : isWinner
+                        ? "You Inherit The Last Crown"
+                        : "You Are Sent Into Exile"}
+              </h2>
+            </div>
           </div>
-          <div className="text-xs font-bold uppercase tracking-widest text-gold">
-            The King&apos;s Throne Room • Final Succession Verdict ({result.ending_tier})
-          </div>
-          <h1 className="mt-2 font-serif text-4xl font-bold text-gold-bright">
-            {isWinner ? "You Inherit The Last Crown" : "You Are Sent Into Exile"}
-          </h1>
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-parchment/85">
-            {result.epilogue_narrative}
-          </p>
+
+          {stage !== "verdict" && (
+            <button
+              onClick={handleSkip}
+              className="flex items-center gap-1.5 rounded-lg border border-gold/35 bg-black/45 px-3 py-1.5 text-xs text-parchment/80 hover:border-gold hover:text-white"
+            >
+              <FastForward className="h-3.5 w-3.5 text-gold" />
+              Skip to Verdict
+            </button>
+          )}
         </div>
 
-        {result.rowan_tiebreak_used && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            className="mt-6 rounded-xl border border-sky-400/50 bg-sky-950/35 p-4"
-          >
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300">
-              <Shield className="h-4 w-4" /> Secret Seventh Voter Summoned: Sir Rowan
-            </div>
-            <p className="mt-1 text-sm text-sky-100">{result.rowan_reason}</p>
-          </motion.div>
-        )}
-
-        <div className="mt-6">
-          <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-gold">
-            Official Court Votes ({result.votes_p1} – {result.votes_p2})
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {result.npc_votes.map((v, idx) => (
+        {/* Gathering Strip: All 6 Nobles + Sir Rowan */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-gold/20 bg-black/40 p-4">
+          {result.npc_votes.map((v, idx) => {
+            const hasVoted = idx < revealedCount;
+            const isActive = stage === "voting" && idx === revealedCount;
+            return (
               <motion.div
                 key={v.npc_id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.08 }}
-                className="rounded-xl border border-gold/25 bg-black/40 p-4"
+                initial={{ opacity: 0, y: -14 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  scale: isActive ? 1.12 : 1,
+                }}
+                transition={{ delay: stage === "gathering" ? idx * 0.14 : 0 }}
+                className={`flex flex-col items-center rounded-xl border p-2 text-center transition ${
+                  isActive
+                    ? "border-gold-bright bg-gold/20 shadow-[0_0_20px_rgba(245,215,127,0.35)]"
+                    : hasVoted
+                      ? "border-gold/45 bg-black/50"
+                      : "border-parchment/15 bg-black/30 opacity-65"
+                }`}
               >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-serif text-sm font-bold text-gold-bright">
-                      {v.npc_name}
-                    </div>
-                    <div className="text-[11px] text-parchment/60">{v.npc_title}</div>
-                  </div>
-                  <span className="rounded-full border border-gold/40 bg-gold/15 px-2.5 py-0.5 text-xs font-semibold text-gold-bright">
-                    Voted: {v.voted_for_name}
-                  </span>
+                <NpcPortrait npcId={v.npc_id} size={42} />
+                <div className="mt-1 text-[10px] font-bold text-gold-bright">
+                  {v.npc_name.split(" ").slice(-1)[0]}
                 </div>
-                <p className="mt-2 text-xs text-parchment/75">{v.reasoning}</p>
+                <div className="text-[9px] text-parchment/60">
+                  {hasVoted ? v.voted_for_name.split(" ")[0] : "..."}
+                </div>
               </motion.div>
-            ))}
+            );
+          })}
+
+          {/* Sir Rowan standing quietly at the side */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{
+              opacity: stage === "tiebreak" || result.rowan_tiebreak_used ? 1 : 0.55,
+              scale: stage === "tiebreak" ? 1.15 : 1,
+            }}
+            transition={{ delay: 0.8 }}
+            className={`flex flex-col items-center rounded-xl border p-2 text-center ${
+              stage === "tiebreak" || result.rowan_tiebreak_used
+                ? "border-sky-400 bg-sky-950/50 shadow-[0_0_20px_rgba(56,189,248,0.35)]"
+                : "border-parchment/15 bg-black/30"
+            }`}
+          >
+            <NpcPortrait npcId="rowan" size={42} />
+            <div className="mt-1 text-[10px] font-bold text-sky-200">Rowan</div>
+            <div className="text-[9px] text-sky-300/75">Guard</div>
+          </motion.div>
+        </div>
+
+        {/* Live Vote Tally Bar */}
+        <div className="mt-4 flex items-center justify-between rounded-xl border border-gold/25 bg-black/45 px-5 py-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-gold">Your Votes</div>
+            <div className="font-mono text-2xl font-bold text-gold-bright">{myRevealedVotes}</div>
+          </div>
+          <div className="text-center">
+            <div className="text-[10px] uppercase tracking-widest text-parchment/60">
+              {stage === "verdict" ? `Final Tally (${result.ending_tier})` : "Court Tally"}
+            </div>
+            <div className="mt-1 flex gap-1.5">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-2.5 w-6 rounded-full transition-colors ${
+                    i < myRevealedVotes
+                      ? "bg-gold-bright"
+                      : i >= 6 - rivalRevealedVotes
+                        ? "bg-sky-400"
+                        : "bg-white/10"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[10px] uppercase tracking-wider text-sky-300">
+              {snapshot.opponent?.display_name || "Rival"}
+            </div>
+            <div className="font-mono text-2xl font-bold text-sky-300">{rivalRevealedVotes}</div>
           </div>
         </div>
 
-        <div className="mt-8 flex justify-center">
-          <button
-            onClick={onPlayAgain}
-            className="royal-button flex items-center gap-2 rounded-xl px-6 py-3 text-sm"
-          >
-            <RotateCcw className="h-4 w-4" />
-            Return to Royal Lobby
-          </button>
-        </div>
+        {/* One-by-One Vote Cards */}
+        {stage !== "gathering" && (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <AnimatePresence>
+              {revealedVotes.map((v) => {
+                const votedMe = v.voted_for_player_id === snapshot.player.player_id;
+                return (
+                  <motion.div
+                    key={v.npc_id}
+                    initial={{ opacity: 0, y: 18, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ type: "spring", stiffness: 220, damping: 20 }}
+                    className={`rounded-xl border p-3.5 ${
+                      votedMe
+                        ? "border-gold/55 bg-gold/10"
+                        : "border-sky-400/35 bg-slate-950/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <NpcPortrait npcId={v.npc_id} size={36} />
+                        <div>
+                          <div className="font-serif text-sm font-bold text-gold-bright">
+                            {v.npc_name}
+                          </div>
+                          <div className="text-[10px] text-parchment/60">{v.npc_title}</div>
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                          votedMe
+                            ? "border-gold-bright/70 bg-gold/20 text-gold-bright"
+                            : "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                        }`}
+                      >
+                        {v.voted_for_name}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-parchment/80">{v.reasoning}</p>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* Sir Rowan 3-3 Tie-Break Reveal */}
+        <AnimatePresence>
+          {(stage === "tiebreak" || (stage === "verdict" && result.rowan_tiebreak_used)) &&
+            result.rowan_tiebreak_used && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="mt-5 rounded-xl border-2 border-sky-400/70 bg-sky-950/45 p-4 shadow-[0_0_30px_rgba(56,189,248,0.25)]"
+              >
+                <div className="flex items-center gap-3">
+                  <NpcPortrait npcId="rowan" size={44} />
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                      <Shield className="h-4 w-4" /> Secret Seventh Voter: Sir Rowan
+                    </div>
+                    <p className="mt-1 text-sm text-sky-100">{result.rowan_reason}</p>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+        </AnimatePresence>
+
+        {/* Final Verdict Screen (Won or Exiled) */}
+        <AnimatePresence>
+          {stage === "verdict" && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: "spring", stiffness: 180, damping: 20 }}
+              className={`mt-6 rounded-2xl border-2 p-6 text-center ${
+                isWinner
+                  ? "border-gold-bright bg-gradient-to-b from-gold/20 to-black/60 shadow-[0_0_40px_rgba(245,215,127,0.3)]"
+                  : "border-red-500/60 bg-gradient-to-b from-red-950/50 to-black/70 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
+              }`}
+            >
+              <div className="text-xs font-bold uppercase tracking-[0.25em] text-gold">
+                Royal Decree • {result.ending_tier}
+              </div>
+              <h1 className="mt-2 font-serif text-3xl font-bold text-gold-bright sm:text-4xl">
+                {isWinner ? "Long Live the New Monarch of Eldoria!" : "Exiled Beyond the Silver Gate"}
+              </h1>
+              <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-parchment/90">
+                {result.epilogue_narrative}
+              </p>
+
+              <div className="mt-6 flex justify-center">
+                <button
+                  onClick={onPlayAgain}
+                  className="royal-button flex items-center gap-2 rounded-xl px-7 py-3 text-sm"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Return to Royal Lobby
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </div>
   );
