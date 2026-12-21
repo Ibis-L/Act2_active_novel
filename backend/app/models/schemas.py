@@ -187,6 +187,7 @@ class LLMDialogueResponse(BaseModel):
     rumour_candidates: List[str] = Field(default_factory=list)
     scandal_addressed: Optional[str] = None
     confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    used_fallback: bool = False
 
 
 class InterviewEvalResult(BaseModel):
@@ -267,6 +268,7 @@ class MatchState(BaseModel):
     last_event_sequence: int = 0
     rowan_location: LocationId = LocationId.THRONE_ROOM
     npc_locked_by: Dict[str, str] = Field(default_factory=dict)
+    conclude_votes: List[str] = Field(default_factory=list)
     voting_result: Optional[VotingResult] = None
     finalised: bool = False
 

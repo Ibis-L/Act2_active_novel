@@ -235,12 +235,16 @@ def test_fastapi_endpoints_and_player_isolation() -> None:
         p1_picks = [c["id"] for c in (d1["state"]["player"]["profile"]["draft_round_1"][:3] + d1["state"]["player"]["profile"]["draft_round_2"][:2])]
         p2_picks = [c["id"] for c in (d2["state"]["player"]["profile"]["draft_round_1"][:2] + d2["state"]["player"]["profile"]["draft_round_2"][:3])]
 
+        # Verify /start is rejected from lobby/drafting and /conclude is rejected before active
+        assert client.post(f"/api/matches/{match_id}/start", headers={"X-Player-Token": tok1}).status_code == 400
+        assert client.post(f"/api/matches/{match_id}/conclude", headers={"X-Player-Token": tok1}).status_code == 400
+
         assert client.post(f"/api/matches/{match_id}/draft", json={"selected_card_ids": p1_picks}, headers={"X-Player-Token": tok1}).status_code == 200
         res_d2 = client.post(f"/api/matches/{match_id}/draft", json={"selected_card_ids": p2_picks}, headers={"X-Player-Token": tok2})
         assert res_d2.status_code == 200
         assert res_d2.json()["phase"] == "prologue"
 
-        # Start match
+        # Start match (only valid from prologue)
         res_start = client.post(f"/api/matches/{match_id}/start", headers={"X-Player-Token": tok1})
         assert res_start.status_code == 200
         assert res_start.json()["phase"] == "active"
@@ -250,8 +254,13 @@ def test_fastapi_endpoints_and_player_isolation() -> None:
         assert "profile" not in snap1["opponent"]
         assert "scandal_cards" not in snap1["opponent"]
 
-        # Conclude & verify voting result
-        res_end = client.post(f"/api/matches/{match_id}/conclude", headers={"X-Player-Token": tok1})
+        # 2-player conclude requires BOTH players to agree
+        res_c1 = client.post(f"/api/matches/{match_id}/conclude", headers={"X-Player-Token": tok1})
+        assert res_c1.status_code == 200
+        assert res_c1.json()["phase"] == "active"
+        assert res_c1.json()["voting_result"] is None
+
+        res_end = client.post(f"/api/matches/{match_id}/conclude", headers={"X-Player-Token": tok2})
         assert res_end.status_code == 200
         assert res_end.json()["phase"] == "completed"
         assert res_end.json()["voting_result"] is not None
@@ -277,7 +286,8 @@ def test_websocket_streaming_and_rival_presence() -> None:
         client.post(f"/api/matches/{match_id}/draft", json={"selected_card_ids": p2_picks}, headers={"X-Player-Token": tok2})
         client.post(f"/api/matches/{match_id}/start", headers={"X-Player-Token": tok1})
 
-        with client.websocket_connect(f"/ws/{match_id}?token={tok1}") as ws1:
+        with client.websocket_connect(f"/ws/{match_id}") as ws1:
+            ws1.send_json({"type": "auth", "token": tok1})
             snap = ws1.receive_json()
             assert snap["type"] == "state_snapshot"
             ws1.send_json({"type": "move_location", "location": "war_council"})

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
@@ -11,12 +12,19 @@ from app.api.routes import router
 from app.config import get_settings
 from app.engine.match_coordinator import MatchCoordinator
 from app.llm.adapter import LLMAdapter
+from app.logging_config import request_id_ctx, setup_logging
 from app.storage.store import create_store
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    setup_logging(settings.debug_mode)
+
+    if settings.app_env.lower() == "production":
+        if "dev-secret" in settings.jwt_secret or len(settings.jwt_secret) < 32:
+            raise RuntimeError("Production requires a strong JWT_SECRET (>= 32 characters)")
+
     store = create_store(settings)
     await store.init()
     llm = LLMAdapter(settings)
@@ -48,11 +56,24 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def add_request_id(request: Request, call_next):
+        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        token = request_id_ctx.set(rid)
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = rid
+            return response
+        finally:
+            request_id_ctx.reset(token)
+
     app.include_router(router)
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "the-last-crown"}
+    async def health(request: Request) -> dict[str, object]:
+        store_health = await request.app.state.store.health_check()
+        return {"status": "ok", "service": "the-last-crown", **store_health}
 
     @app.get("/metrics")
     async def metrics() -> Response:

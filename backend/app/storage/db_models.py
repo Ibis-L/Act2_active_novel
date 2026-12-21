@@ -99,3 +99,20 @@ class SecurityAuditRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+
+
+class NPCCandidateStateRecord(Base):
+    __tablename__ = "npc_candidate_states"
+    __table_args__ = (
+        Index("ix_npc_cand_scope", "match_id", "npc_id", "candidate_id", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[str] = mapped_column(String(64), index=True)
+    npc_id: Mapped[str] = mapped_column(String(32), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    state_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )

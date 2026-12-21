@@ -178,6 +178,23 @@ def compute_final_voting(
 
         defn = NPC_DEFINITIONS[npc_id]
         voted_player = match.players[voted_id]
+        win_state = npc_states[(npc_id.value, voted_id)]
+        reasons: List[str] = []
+        if win_state.promises_made:
+            reasons.append(f"remembered their pledge (\"{win_state.promises_made[-1][:70]}\")")
+        if win_state.scandals_addressed:
+            reasons.append("respected their candour on past scandals")
+        if win_state.reasoning_history:
+            reasons.append(f"valued their {', '.join(win_state.reasoning_history[:2]).replace('_', ' ')}")
+        lose_id = p2_id if voted_id == p1_id else p1_id
+        lose_state = npc_states[(npc_id.value, lose_id)]
+        if lose_state.contradictions_noted:
+            reasons.append("noted contradictions in their rival's counsel")
+        detail_text = (
+            f"{defn.name} {', '.join(reasons)}."
+            if reasons
+            else f"{defn.name} weighed {voted_player.display_name}'s historical record and bearing above their rival."
+        )
         npc_votes.append(
             NPCVoteDetail(
                 npc_id=npc_id,
@@ -187,10 +204,7 @@ def compute_final_voting(
                 voted_for_name=voted_player.display_name,
                 raw_diff=raw_diffs[npc_id],
                 adjusted_preference=pref,
-                reasoning=(
-                    f"{defn.name} weighed {voted_player.display_name}'s counsel, historical record, "
-                    f"and court standing above their rival."
-                ),
+                reasoning=detail_text,
             )
         )
 

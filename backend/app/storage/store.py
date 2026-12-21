@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import time
 import uuid
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from app.config import Settings
@@ -22,6 +24,8 @@ from app.models.schemas import (
     RumourEvent,
     WSEventEnvelope,
 )
+
+logger = logging.getLogger("last_crown.store")
 
 # Atomic token-bucket Lua script for Redis
 _RATE_LIMIT_LUA = """
@@ -89,6 +93,7 @@ class InMemoryStore:
         self.settings = settings
         self._matches: Dict[str, MatchState] = {}
         self._room_codes: Dict[str, str] = {}
+        self._match_locks: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._npc_states: Dict[Tuple[str, str, str], NPCCandidateState] = {}
         self._npc_locks: Dict[Tuple[str, str, str], asyncio.Lock] = defaultdict(asyncio.Lock)
         self._rate_buckets: Dict[str, Tuple[float, float]] = {}
@@ -110,6 +115,14 @@ class InMemoryStore:
             task.cancel()
         self._stream_workers.clear()
 
+    async def health_check(self) -> Dict[str, Any]:
+        return {"mode": "inmemory", "redis": True, "postgres": True}
+
+    @asynccontextmanager
+    async def match_lock(self, match_id: str) -> AsyncIterator[None]:
+        async with self._match_locks[match_id]:
+            yield
+
     # --- Rate limiting & idempotency ---
 
     async def check_rate_limit(self, match_id: str, player_id: str, scope: str = "msg") -> bool:
@@ -121,6 +134,20 @@ class InMemoryStore:
         tokens, last_ts = self._rate_buckets.get(key, (max_tokens, now))
         elapsed = max(0.0, now - last_ts)
         tokens = min(max_tokens, tokens + elapsed / refill_sec)
+        if tokens >= 1.0:
+            tokens -= 1.0
+            self._rate_buckets[key] = (tokens, now)
+            return True
+        self._rate_buckets[key] = (tokens, now)
+        return False
+
+    async def check_ip_rate_limit(self, client_ip: str, scope: str = "lobby", max_rpm: int = 20) -> bool:
+        key = f"rl_ip:{scope}:{client_ip}"
+        now = time.monotonic()
+        refill_sec = 60.0 / max(1, max_rpm)
+        tokens, last_ts = self._rate_buckets.get(key, (float(max_rpm), now))
+        elapsed = max(0.0, now - last_ts)
+        tokens = min(float(max_rpm), tokens + elapsed / refill_sec)
         if tokens >= 1.0:
             tokens -= 1.0
             self._rate_buckets[key] = (tokens, now)
@@ -222,7 +249,7 @@ class InMemoryStore:
                     try:
                         await worker_handler(item)
                     except Exception:
-                        pass
+                        logger.exception("NPC stream worker failed for %s", key)
                     finally:
                         q.task_done()
 
@@ -335,7 +362,7 @@ class InMemoryStore:
 
 
 class RedisPostgresStore(InMemoryStore):
-    """Production store backed by Redis (Streams, Pub/Sub, Lua RL, ZSET) + PostgreSQL/pgvector."""
+    """Production store backed by Redis (Streams, Pub/Sub, Lua RL, ZSET, Locks) + PostgreSQL/pgvector."""
 
     def __init__(self, settings: Settings) -> None:
         super().__init__(settings)
@@ -346,17 +373,17 @@ class RedisPostgresStore(InMemoryStore):
         self._redis_stream_tasks: Dict[Tuple[str, str], asyncio.Task[Any]] = {}
 
     async def init(self) -> None:
-        # 1. Connect Redis
         try:
             import redis.asyncio as aioredis
 
             self._redis = aioredis.from_url(self.settings.redis_url, decode_responses=True)
             await self._redis.ping()
             self._rate_script = self._redis.register_script(_RATE_LIMIT_LUA)
-        except Exception:
+            logger.info("Connected to Redis")
+        except Exception as exc:
+            logger.warning("Redis unavailable (%s); falling back to in-memory", exc)
             self._redis = None
 
-        # 2. Connect PostgreSQL + pgvector
         try:
             from sqlalchemy import text
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -367,7 +394,9 @@ class RedisPostgresStore(InMemoryStore):
             async with self._pg_engine.begin() as conn:
                 await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
                 await conn.run_sync(Base.metadata.create_all)
-        except Exception:
+            logger.info("Connected to PostgreSQL + pgvector")
+        except Exception as exc:
+            logger.warning("PostgreSQL unavailable (%s); falling back to in-memory", exc)
             self._pg_engine = None
             self._pg_session_factory = None
 
@@ -381,6 +410,50 @@ class RedisPostgresStore(InMemoryStore):
         if self._pg_engine is not None:
             await self._pg_engine.dispose()
 
+    async def health_check(self) -> Dict[str, Any]:
+        redis_ok = False
+        pg_ok = False
+        if self._redis is not None:
+            try:
+                redis_ok = bool(await self._redis.ping())
+            except Exception as exc:
+                logger.warning("Redis health check failed: %s", exc)
+        if self._pg_engine is not None:
+            try:
+                from sqlalchemy import text
+
+                async with self._pg_engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+                pg_ok = True
+            except Exception as exc:
+                logger.warning("PostgreSQL health check failed: %s", exc)
+        return {"mode": "redis_postgres", "redis": redis_ok, "postgres": pg_ok}
+
+    @asynccontextmanager
+    async def match_lock(self, match_id: str) -> AsyncIterator[None]:
+        async with self._match_locks[match_id]:
+            if self._redis is None:
+                yield
+                return
+            lock_key = f"lock:match:{match_id}"
+            token = uuid.uuid4().hex
+            acquired = False
+            for _ in range(40):
+                if await self._redis.set(lock_key, token, px=5000, nx=True):
+                    acquired = True
+                    break
+                await asyncio.sleep(0.05)
+            try:
+                yield
+            finally:
+                if acquired:
+                    try:
+                        cur = await self._redis.get(lock_key)
+                        if cur == token:
+                            await self._redis.delete(lock_key)
+                    except Exception as exc:
+                        logger.warning("Failed releasing match lock %s: %s", match_id, exc)
+
     async def check_rate_limit(self, match_id: str, player_id: str, scope: str = "msg") -> bool:
         if self._redis is None or self._rate_script is None:
             return await super().check_rate_limit(match_id, player_id, scope)
@@ -388,6 +461,14 @@ class RedisPostgresStore(InMemoryStore):
         max_tokens = self.settings.rate_limit_max_tokens if scope == "msg" else 15
         refill = self.settings.rate_limit_refill_seconds if scope == "msg" else 0.15
         res = await self._rate_script(keys=[key], args=[max_tokens, refill, time.time()])
+        return int(res[0]) == 1
+
+    async def check_ip_rate_limit(self, client_ip: str, scope: str = "lobby", max_rpm: int = 20) -> bool:
+        if self._redis is None or self._rate_script is None:
+            return await super().check_ip_rate_limit(client_ip, scope, max_rpm)
+        key = f"rl_ip:{scope}:{client_ip}"
+        refill = 60.0 / max(1, max_rpm)
+        res = await self._rate_script(keys=[key], args=[max_rpm, refill, time.time()])
         return int(res[0]) == 1
 
     async def mark_message_idempotent(self, match_id: str, message_id: str) -> bool:
@@ -431,7 +512,7 @@ class RedisPostgresStore(InMemoryStore):
                     pg_insert(MatchRecord)
                     .values(
                         match_id=match.match_id,
-                        room_code=match.room_code,
+                        room_code=match.room_code.upper(),
                         phase=match.phase.value,
                         start_timestamp=match.start_timestamp,
                         end_timestamp=match.end_timestamp,
@@ -472,6 +553,114 @@ class RedisPostgresStore(InMemoryStore):
                     return MatchState.model_validate(row.state_json)
         return await super().get_match(match_id)
 
+    async def get_match_by_room_code(self, room_code: str) -> Optional[MatchState]:
+        code = room_code.upper()
+        if self._redis is not None:
+            mid = await self._redis.get(f"room:{code}")
+            if mid:
+                return await self.get_match(mid)
+        if self._pg_session_factory is not None:
+            from sqlalchemy import select
+            from app.storage.db_models import MatchRecord
+
+            async with self._pg_session_factory() as session:
+                row = (
+                    await session.execute(select(MatchRecord).where(MatchRecord.room_code == code))
+                ).scalar_one_or_none()
+                if row and row.state_json:
+                    return MatchState.model_validate(row.state_json)
+        return await super().get_match_by_room_code(code)
+
+    async def list_active_matches(self) -> List[MatchState]:
+        if self._pg_session_factory is not None:
+            try:
+                from sqlalchemy import select
+                from app.storage.db_models import MatchRecord
+
+                async with self._pg_session_factory() as session:
+                    rows = (
+                        await session.execute(
+                            select(MatchRecord).where(
+                                MatchRecord.phase.in_(["active", "prologue", "drafting", "lobby"])
+                            )
+                        )
+                    ).scalars().all()
+                    return [MatchState.model_validate(r.state_json) for r in rows if r.state_json]
+            except Exception as exc:
+                logger.warning("list_active_matches PG query failed: %s", exc)
+        return await super().list_active_matches()
+
+    async def get_npc_state(
+        self, match_id: str, npc_id: NpcId, candidate_id: str
+    ) -> NPCCandidateState:
+        rkey = f"npc:{match_id}:{npc_id.value}:{candidate_id}"
+        if self._redis is not None:
+            raw = await self._redis.get(rkey)
+            if raw:
+                return NPCCandidateState.model_validate_json(raw)
+        if self._pg_session_factory is not None:
+            from sqlalchemy import select
+            from app.storage.db_models import NPCCandidateStateRecord
+
+            async with self._pg_session_factory() as session:
+                row = (
+                    await session.execute(
+                        select(NPCCandidateStateRecord).where(
+                            NPCCandidateStateRecord.match_id == match_id,
+                            NPCCandidateStateRecord.npc_id == npc_id.value,
+                            NPCCandidateStateRecord.candidate_id == candidate_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if row and row.state_json:
+                    st = NPCCandidateState.model_validate(row.state_json)
+                    if self._redis is not None:
+                        await self._redis.set(rkey, st.model_dump_json(), ex=7200)
+                    return st
+        return await super().get_npc_state(match_id, npc_id, candidate_id)
+
+    async def update_npc_state_atomic(
+        self,
+        match_id: str,
+        npc_id: NpcId,
+        candidate_id: str,
+        mutator: Callable[[NPCCandidateState], NPCCandidateState],
+    ) -> NPCCandidateState:
+        key = (match_id, npc_id.value, candidate_id)
+        rkey = f"npc:{match_id}:{npc_id.value}:{candidate_id}"
+        async with self._npc_locks[key]:
+            current = await self.get_npc_state(match_id, npc_id, candidate_id)
+            updated = mutator(current)
+            updated.version = current.version + 1
+            self._npc_states[key] = updated.model_copy(deep=True)
+            if self._redis is not None:
+                await self._redis.set(rkey, updated.model_dump_json(), ex=7200)
+            if self._pg_session_factory is not None:
+                from sqlalchemy.dialects.postgresql import insert as pg_insert
+                from app.storage.db_models import NPCCandidateStateRecord
+
+                async with self._pg_session_factory() as session:
+                    stmt = (
+                        pg_insert(NPCCandidateStateRecord)
+                        .values(
+                            match_id=match_id,
+                            npc_id=npc_id.value,
+                            candidate_id=candidate_id,
+                            version=updated.version,
+                            state_json=updated.model_dump(),
+                        )
+                        .on_conflict_do_update(
+                            index_elements=["match_id", "npc_id", "candidate_id"],
+                            set_={
+                                "version": updated.version,
+                                "state_json": updated.model_dump(),
+                            },
+                        )
+                    )
+                    await session.execute(stmt)
+                    await session.commit()
+            return updated
+
     async def enqueue_npc_event(
         self,
         match_id: str,
@@ -490,8 +679,8 @@ class RedisPostgresStore(InMemoryStore):
         if pair not in self._redis_stream_tasks:
             try:
                 await self._redis.xgroup_create(stream_key, group_name, id="0", mkstream=True)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("xgroup_create note for %s: %s", stream_key, exc)
 
             async def _stream_consumer() -> None:
                 consumer_id = f"worker_{uuid.uuid4().hex[:6]}"
@@ -507,7 +696,8 @@ class RedisPostgresStore(InMemoryStore):
                                 await self._redis.xack(stream_key, group_name, msg_id)
                     except asyncio.CancelledError:
                         break
-                    except Exception:
+                    except Exception as exc:
+                        logger.warning("Redis stream consumer error (%s): %s", stream_key, exc)
                         await asyncio.sleep(0.5)
 
             self._redis_stream_tasks[pair] = asyncio.create_task(_stream_consumer())
@@ -603,8 +793,8 @@ class RedisPostgresStore(InMemoryStore):
                         )
                         for r in rows
                     ]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("pgvector query_memory_facts failed: %s", exc)
         return await super().query_memory_facts(
             match_id, npc_id, candidate_id, query_text, top_k, query_embedding=query_embedding
         )

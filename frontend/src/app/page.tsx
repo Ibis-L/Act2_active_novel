@@ -24,6 +24,7 @@ export default function HomePage() {
   const [interviewByNpc, setInterviewByNpc] = useState<Record<string, NpcInterviewMeta>>({});
   const [rivalPresence, setRivalPresence] = useState<RivalPresenceState | null>(null);
   const [rivalBanner, setRivalBanner] = useState<string | null>(null);
+  const [aiFallbackActive, setAiFallbackActive] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
 
@@ -37,17 +38,27 @@ export default function HomePage() {
     setMessagesByNpc((prev) => ({ ...prev, [npcId]: turns }));
   }, []);
 
-  // Poll occasionally while waiting in lobby/drafting/prologue so phase transitions sync even before active WS
-  useEffect(() => {
-    if (!snapshot || !token) return;
-    if (snapshot.phase === "completed") return;
+  const matchId = snapshot?.match_id ?? null;
+  const matchPhase = snapshot?.phase ?? null;
 
-    const wsUrl = `${getWsBase()}/ws/${snapshot.match_id}?token=${encodeURIComponent(token)}${
-      lastEventIdRef.current ? `&last_event_id=${encodeURIComponent(lastEventIdRef.current)}` : ""
-    }`;
+  useEffect(() => {
+    if (!matchId || !token) return;
+    if (matchPhase === "completed") return;
+
+    const wsUrl = `${getWsBase()}/ws/${matchId}`;
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
+
+    ws.onopen = () => {
+      ws.send(
+        JSON.stringify({
+          type: "auth",
+          token,
+          last_event_id: lastEventIdRef.current,
+        })
+      );
+    };
 
     const heartbeat = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) {
@@ -65,9 +76,9 @@ export default function HomePage() {
         if (msg.type === "state_snapshot") {
           setSnapshot(msg.payload);
         } else if (msg.type === "match_phase_changed" || msg.type === "match_started") {
-          api.getMatch(snapshot.match_id, token).then(setSnapshot).catch(() => {});
+          api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "location_changed") {
-          api.getMatch(snapshot.match_id, token).then(setSnapshot).catch(() => {});
+          api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "rival_presence") {
           const rp = msg.payload as {
             display_name: string;
@@ -87,8 +98,11 @@ export default function HomePage() {
             setRivalBanner(`${rp.display_name} moved to ${roomLabel}`);
             setTimeout(() => setRivalBanner(null), 3500);
           }
+        } else if (msg.type === "conclude_requested") {
+          setRivalBanner(`${msg.payload.requested_by} is ready to conclude & vote!`);
+          setTimeout(() => setRivalBanner(null), 5000);
         } else if (msg.type === "match_completed") {
-          api.getMatch(snapshot.match_id, token).then(setSnapshot).catch(() => {});
+          api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "npc_token") {
           const { npc_id, message_id, token: tok } = msg.payload;
           const streamId = `stream_${message_id}`;
@@ -119,7 +133,11 @@ export default function HomePage() {
             questions_asked,
             max_questions,
             interview_remaining_seconds,
+            ai_fallback,
           } = msg.payload;
+          if (typeof ai_fallback === "boolean") {
+            setAiFallbackActive(ai_fallback);
+          }
           if (interview_status) {
             setInterviewByNpc((prev) => ({
               ...prev,
@@ -163,7 +181,7 @@ export default function HomePage() {
       ws.close();
       wsRef.current = null;
     };
-  }, [snapshot?.match_id, token]);
+  }, [matchId, matchPhase, token]);
 
   const sendWsMessage = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -233,6 +251,7 @@ export default function HomePage() {
       rivalPresence={rivalPresence}
       rivalBanner={rivalBanner}
       interviewByNpc={interviewByNpc}
+      aiFallbackActive={aiFallbackActive}
     />
   );
 }

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import deque
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Type, TypeVar
+
+logger = logging.getLogger("last_crown.llm")
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -426,6 +429,9 @@ class LLMAdapter:
 
         # Smart deterministic fallback so the game is 100% playable offline
         fallback = self._smart_fallback_dialogue(npc_id, player_text, scandal_ids, legacy_ids)
+        fallback.used_fallback = provider != "fallback"
+        if fallback.used_fallback:
+            logger.warning("Provider '%s' failed; using deterministic fallback for %s", provider, npc_id.value)
         LLM_REQUESTS_TOTAL.labels(provider="fallback", task="dialogue", status="ok").inc()
         LLM_LATENCY_SECONDS.labels(provider="fallback", task="dialogue").observe(
             time.perf_counter() - t0

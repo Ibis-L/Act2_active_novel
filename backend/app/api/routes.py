@@ -42,6 +42,17 @@ def get_coordinator(request: Request) -> MatchCoordinator:
     return request.app.state.coordinator
 
 
+def _resolve_player_from_token(
+    match: MatchState, token_str: str, secret: str
+) -> Optional[PlayerSession]:
+    claims = verify_access_token(token_str, secret)
+    if claims and claims.get("match_id") == match.match_id:
+        pid = claims.get("sub")
+        if pid in match.players:
+            return match.players[pid]
+    return None
+
+
 async def get_authenticated_player(
     match_id: str,
     x_player_token: Optional[str] = Header(default=None),
@@ -52,14 +63,9 @@ async def get_authenticated_player(
         raise HTTPException(status_code=404, detail="Match not found")
     if not x_player_token:
         raise HTTPException(status_code=401, detail="Missing X-Player-Token")
-    claims = verify_access_token(x_player_token, coordinator.settings.jwt_secret)
-    if claims and claims.get("match_id") == match_id:
-        pid = claims.get("sub")
-        if pid in match.players:
-            return match, match.players[pid]
-    for p in match.players.values():
-        if p.token == x_player_token:
-            return match, p
+    player = _resolve_player_from_token(match, x_player_token, coordinator.settings.jwt_secret)
+    if player is not None:
+        return match, player
     raise HTTPException(status_code=403, detail="Invalid or expired player token for this match")
 
 
@@ -125,8 +131,12 @@ def _build_player_safe_snapshot(
 @router.post("/api/matches")
 async def create_match(
     body: CreateMatchRequest,
+    request: Request,
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    if not await coordinator.store.check_ip_rate_limit(client_ip, scope="create", max_rpm=20):
+        raise HTTPException(status_code=429, detail="Too many match creation requests")
     match, player = await coordinator.create_match(
         body.player_name, solo_ai_opponent=body.solo_ai_opponent
     )
@@ -142,8 +152,12 @@ async def create_match(
 @router.post("/api/matches/join")
 async def join_match(
     body: JoinMatchRequest,
+    request: Request,
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    if not await coordinator.store.check_ip_rate_limit(client_ip, scope="join", max_rpm=30):
+        raise HTTPException(status_code=429, detail="Too many join requests")
     try:
         match, player = await coordinator.join_match(body.room_code, body.player_name)
     except ValueError as exc:
@@ -238,17 +252,20 @@ async def conclude_match_early(
     auth: tuple[MatchState, PlayerSession] = Depends(get_authenticated_player),
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
-    """Allows concluding the court session when ready (e.g., after speaking with the court)."""
+    """Allows concluding an ACTIVE court session (requires both human players in 2-player mode)."""
     match, player = auth
-    finalised = await coordinator.finalise_match(match.match_id)
-    return _build_player_safe_snapshot(coordinator, finalised, finalised.players[player.player_id])
+    try:
+        updated = await coordinator.request_conclude_match(match.match_id, player.player_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _build_player_safe_snapshot(coordinator, updated, updated.players[player.player_id])
 
 
 @router.websocket("/ws/{match_id}")
 async def match_websocket(
     websocket: WebSocket,
     match_id: str,
-    token: str = Query(...),
+    token: Optional[str] = Query(default=None),
     last_event_id: Optional[str] = Query(default=None),
 ) -> None:
     coordinator: MatchCoordinator = websocket.app.state.coordinator
@@ -257,28 +274,40 @@ async def match_websocket(
         await websocket.close(code=4004)
         return
 
+    await websocket.accept()
     player: Optional[PlayerSession] = None
-    for p in match.players.values():
-        if p.token == token:
-            player = p
-            break
+    resume_event_id = last_event_id
+
+    # Prefer first-frame auth so tokens stay out of URLs & server access logs
+    if token:
+        player = _resolve_player_from_token(match, token, coordinator.settings.jwt_secret)
+    else:
+        try:
+            raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+            if len(raw_auth) <= 4096:
+                auth_data = json.loads(raw_auth)
+                if auth_data.get("type") == "auth" and isinstance(auth_data.get("token"), str):
+                    player = _resolve_player_from_token(
+                        match, auth_data["token"], coordinator.settings.jwt_secret
+                    )
+                    resume_event_id = auth_data.get("last_event_id") or resume_event_id
+        except Exception:
+            player = None
+
     if not player:
         await websocket.close(code=4003)
         return
 
-    await websocket.accept()
     WS_CONNECTIONS.inc()
 
     async def _pump_outbound() -> None:
-        # Replay missed events on reconnect
-        if last_event_id:
+        if resume_event_id:
             missed = await coordinator.store.get_missed_events(
-                match_id, player.player_id, last_event_id
+                match_id, player.player_id, resume_event_id
             )
             for ev in missed:
                 await websocket.send_text(ev.model_dump_json())
 
-        # Fresh state snapshot
         latest_match = await coordinator.store.get_match(match_id)
         if latest_match and player.player_id in latest_match.players:
             snap = _build_player_safe_snapshot(
@@ -297,6 +326,11 @@ async def match_websocket(
     try:
         while True:
             raw = await websocket.receive_text()
+            if len(raw) > 4096:
+                await websocket.send_text(
+                    json.dumps({"type": "error", "payload": {"message": "Payload too large"}})
+                )
+                continue
             data = json.loads(raw)
             msg = WSIncomingMessage.model_validate(data)
 
@@ -319,6 +353,11 @@ async def match_websocket(
                         match_id, player.player_id, msg.pos_x, msg.pos_y
                     )
             elif msg.type == "player_message" and msg.npc_id is not None and msg.text is not None:
+                if len(msg.text) > 1500:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "payload": {"message": "Message exceeds 1500 chars"}})
+                    )
+                    continue
                 mid = msg.message_id or uuid.uuid4().hex
                 ok, info = await coordinator.enqueue_player_message(
                     match_id, player.player_id, msg.npc_id, mid, msg.text

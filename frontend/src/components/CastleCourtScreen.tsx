@@ -40,6 +40,7 @@ interface Props {
   rivalPresence: RivalPresenceState | null;
   rivalBanner: string | null;
   interviewByNpc: Record<string, NpcInterviewMeta>;
+  aiFallbackActive?: boolean;
 }
 
 const ROOM_TITLES: Record<LocationId, string> = {
@@ -59,6 +60,7 @@ export default function CastleCourtScreen({
   rivalPresence,
   rivalBanner,
   interviewByNpc,
+  aiFallbackActive = false,
 }: Props) {
   const [selectedNpcId, setSelectedNpcId] = useState<NpcId | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -230,6 +232,11 @@ export default function CastleCourtScreen({
             </div>
             <div className="text-[11px] text-parchment/70">
               {snapshot.player.display_name} • Room {snapshot.room_code}
+              {aiFallbackActive && (
+                <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                  Local Counsel Mode
+                </span>
+              )}
             </div>
           </div>
         </div>

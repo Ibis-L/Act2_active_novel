@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import secrets
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("last_crown.coordinator")
 
 from app.config import Settings
 from app.engine.cards import (
@@ -92,29 +95,75 @@ class MatchCoordinator:
                             if await self.store.acquire_finalise_lease(m.match_id):
                                 await self.finalise_match(m.match_id)
                         elif random.random() < 0.14:
-                            # AI rival patrols chambers and occasionally negotiates with NPCs
+                            # Strategic AI rival targets high-value chambers & negotiates
                             for pid, p in m.players.items():
                                 if p.is_ai_opponent:
-                                    new_loc = random.choice(list(LocationId))
-                                    if new_loc != p.current_location:
-                                        await self.move_player(m.match_id, pid, new_loc)
-                                    elif LOCATION_NPCS.get(p.current_location):
-                                        target_npc = random.choice(LOCATION_NPCS[p.current_location])
+                                    target_loc, target_npc = await self._pick_strategic_ai_target(m, pid)
+                                    if target_loc != p.current_location:
+                                        await self.move_player(m.match_id, pid, target_loc)
+                                    elif target_npc is not None:
                                         await self._simulate_ai_rival_turn(m, pid, target_npc)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Deadline loop iteration failed: %s", exc)
             await asyncio.sleep(1.0)
+
+    async def _pick_strategic_ai_target(
+        self, match: MatchState, ai_player_id: str
+    ) -> Tuple[LocationId, Optional[NpcId]]:
+        """Choose the most advantageous NPC & chamber based on AI rival's Legacy & Scandal cards."""
+        ai_player = match.players[ai_player_id]
+        best_npc: Optional[NpcId] = None
+        best_priority = -999.0
+
+        for npc_id in OFFICIAL_NPCS:
+            if match.npc_locked_by.get(npc_id.value):
+                continue
+            st = await self.store.get_npc_state(match.match_id, npc_id, ai_player_id)
+            if st.interview_status in (
+                InterviewStatus.COMPLETED,
+                InterviewStatus.TERMINATED_HOSTILE,
+                InterviewStatus.WON_OVER,
+            ):
+                continue
+            priority = 2.0 - st.times_spoken * 0.6
+            for leg in ai_player.profile.legacy_cards:
+                if npc_id in leg.admired_by:
+                    priority += 1.5
+            for scan in ai_player.profile.scandal_cards:
+                if npc_id.value in scan.relevant_npc_reactions:
+                    priority += 1.0  # Address scandals early
+            if priority > best_priority:
+                best_priority = priority
+                best_npc = npc_id
+
+        if best_npc is None:
+            return LocationId.THRONE_ROOM, None
+        return NPC_DEFINITIONS[best_npc].location, best_npc
 
     async def _simulate_ai_rival_turn(
         self, match: MatchState, ai_player_id: str, npc_id: NpcId
     ) -> None:
-        """Let the Solo AI rival genuinely converse with NPCs to generate dynamic scores & rumours."""
-        pitches = [
-            "I pledge to protect Eldoria's trade routes and maintain disciplined governance.",
-            "Our borders require strength and honourable leadership in the War Council.",
-            "I will ensure fair grain relief for the villages while respecting the treasury.",
+        """Let the Solo AI rival make tailored arguments based on his actual cards and NPC domain."""
+        ai_player = match.players[ai_player_id]
+        admired_leg = [c.name for c in ai_player.profile.legacy_cards if npc_id in c.admired_by]
+        relevant_scan = [
+            s.name for s in ai_player.profile.scandal_cards if npc_id.value in s.relevant_npc_reactions
         ]
-        pitch = random.choice(pitches)
+        if admired_leg:
+            pitch = (
+                f"I seek your support for the throne. My record as {admired_leg[0]} proves my "
+                f"commitment to disciplined governance, accountability, and Eldoria's stability."
+            )
+        elif relevant_scan:
+            pitch = (
+                f"I accept full responsibility for {relevant_scan[0]}, and I pledge strict reform "
+                f"and honour as we secure Eldoria's future."
+            )
+        else:
+            pitch = (
+                "I ask for your support in the succession. I pledge balanced treasury audits, "
+                "loyal border defense, and fair justice for our villages."
+            )
         await self.enqueue_player_message(
             match.match_id,
             ai_player_id,
@@ -218,151 +267,186 @@ class MatchCoordinator:
         )
 
     async def join_match(self, room_code: str, player_name: str) -> Tuple[MatchState, PlayerSession]:
-        match = await self.store.get_match_by_room_code(room_code)
-        if not match:
+        initial = await self.store.get_match_by_room_code(room_code)
+        if not initial:
             raise ValueError("Match room not found")
-        if len(match.player_order) >= 2:
-            raise ValueError("Match already has two candidates")
+        async with self.store.match_lock(initial.match_id):
+            match = await self.store.get_match(initial.match_id)
+            if not match:
+                raise ValueError("Match room not found")
+            if match.phase != MatchPhase.LOBBY or len(match.player_order) >= 2:
+                raise ValueError("Match already has two candidates")
 
-        p2_id = f"p2_{uuid.uuid4().hex[:8]}"
-        r1, r2 = generate_draft_rounds()
-        p2 = PlayerSession(
-            player_id=p2_id,
-            display_name=player_name.strip(),
-            token=create_access_token(match.match_id, p2_id, self.settings.jwt_secret),
-            slot=2,
-            profile=CandidateProfile(
+            p2_id = f"p2_{uuid.uuid4().hex[:8]}"
+            r1, r2 = generate_draft_rounds()
+            p2 = PlayerSession(
                 player_id=p2_id,
                 display_name=player_name.strip(),
-                draft_round_1=r1,
-                draft_round_2=r2,
-            ),
-        )
-        match.players[p2_id] = p2
-        match.player_order.append(p2_id)
-        match.phase = MatchPhase.DRAFTING
-        await self.store.save_match(match)
-        await self._emit_to_all_players(
-            match,
-            "match_phase_changed",
-            {"phase": match.phase.value, "player_count": len(match.player_order)},
-        )
-        return match, p2
+                token=create_access_token(match.match_id, p2_id, self.settings.jwt_secret),
+                slot=2,
+                profile=CandidateProfile(
+                    player_id=p2_id,
+                    display_name=player_name.strip(),
+                    draft_round_1=r1,
+                    draft_round_2=r2,
+                ),
+            )
+            match.players[p2_id] = p2
+            match.player_order.append(p2_id)
+            match.phase = MatchPhase.DRAFTING
+            await self.store.save_match(match)
+            await self._emit_to_all_players(
+                match,
+                "match_phase_changed",
+                {"phase": match.phase.value, "player_count": len(match.player_order)},
+            )
+            return match, p2
 
     async def submit_draft(
         self, match_id: str, player_id: str, selected_card_ids: List[str]
     ) -> Tuple[MatchState, PlayerSession]:
-        match = await self.store.get_match(match_id)
-        if not match or player_id not in match.players:
-            raise ValueError("Invalid match or player")
-        player = match.players[player_id]
-        if player.profile.draft_completed:
+        async with self.store.match_lock(match_id):
+            match = await self.store.get_match(match_id)
+            if not match or player_id not in match.players:
+                raise ValueError("Invalid match or player")
+            player = match.players[player_id]
+            if player.profile.draft_completed:
+                return match, player
+
+            allowed = {c.id: c for c in (player.profile.draft_round_1 + player.profile.draft_round_2)}
+            if len(set(selected_card_ids)) != 5 or any(cid not in allowed for cid in selected_card_ids):
+                raise ValueError("Must select exactly 5 distinct Legacy Cards from your draft rounds")
+
+            selected = [allowed[cid] for cid in selected_card_ids]
+            scandals = assign_scandals_for_legacy(selected)
+            player.profile.legacy_cards = selected
+            player.profile.scandal_cards = scandals
+            player.profile.draft_completed = True
+            player.ready = True
+
+            # Initialise baseline NPC scores for this candidate (hidden from player!)
+            for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
+                init_score = compute_initial_npc_score(npc_id, player.profile)
+                await self.store.update_npc_state_atomic(
+                    match_id,
+                    npc_id,
+                    player_id,
+                    lambda s, val=init_score: s.model_copy(update={"raw_score": val}),
+                )
+
+            # If solo AI rival exists, initialise their NPC scores too
+            for pid, p in match.players.items():
+                if p.is_ai_opponent and p.profile.draft_completed:
+                    for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
+                        ai_score = compute_initial_npc_score(npc_id, p.profile)
+                        rng = random.Random(f"{match_id}:{pid}:{npc_id.value}")
+                        sim_bonus = round(rng.uniform(-0.8, 1.4), 2)
+                        await self.store.update_npc_state_atomic(
+                            match_id,
+                            npc_id,
+                            pid,
+                            lambda s, val=round(ai_score + sim_bonus, 2): s.model_copy(
+                                update={"raw_score": val}
+                            ),
+                        )
+
+            if len(match.player_order) == 2 and all(
+                p.profile.draft_completed for p in match.players.values()
+            ):
+                match.phase = MatchPhase.PROLOGUE
+
+            await self.store.save_match(match)
+            if match.phase == MatchPhase.PROLOGUE:
+                await self._emit_to_all_players(
+                    match, "match_phase_changed", {"phase": match.phase.value}
+                )
             return match, player
 
-        allowed = {c.id: c for c in (player.profile.draft_round_1 + player.profile.draft_round_2)}
-        if len(set(selected_card_ids)) != 5 or any(cid not in allowed for cid in selected_card_ids):
-            raise ValueError("Must select exactly 5 distinct Legacy Cards from your draft rounds")
-
-        selected = [allowed[cid] for cid in selected_card_ids]
-        scandals = assign_scandals_for_legacy(selected)
-        player.profile.legacy_cards = selected
-        player.profile.scandal_cards = scandals
-        player.profile.draft_completed = True
-        player.ready = True
-
-        # Initialise baseline NPC scores for this candidate (hidden from player!)
-        for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
-            init_score = compute_initial_npc_score(npc_id, player.profile)
-            await self.store.update_npc_state_atomic(
-                match_id,
-                npc_id,
-                player_id,
-                lambda s, val=init_score: s.model_copy(update={"raw_score": val}),
-            )
-
-        # If solo AI rival exists, initialise their NPC scores too
-        for pid, p in match.players.items():
-            if p.is_ai_opponent and p.profile.draft_completed:
-                for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
-                    ai_score = compute_initial_npc_score(npc_id, p.profile)
-                    # Give AI rival modest simulated court engagement
-                    rng = random.Random(f"{match_id}:{pid}:{npc_id.value}")
-                    sim_bonus = round(rng.uniform(-0.8, 1.4), 2)
-                    await self.store.update_npc_state_atomic(
-                        match_id,
-                        npc_id,
-                        pid,
-                        lambda s, val=round(ai_score + sim_bonus, 2): s.model_copy(
-                            update={"raw_score": val}
-                        ),
-                    )
-
-        # Check if both players have completed drafting
-        if len(match.player_order) == 2 and all(
-            p.profile.draft_completed for p in match.players.values()
-        ):
-            match.phase = MatchPhase.PROLOGUE
-
-        await self.store.save_match(match)
-        if match.phase == MatchPhase.PROLOGUE:
-            await self._emit_to_all_players(
-                match, "match_phase_changed", {"phase": match.phase.value}
-            )
-        return match, player
-
     async def start_active_session(self, match_id: str) -> MatchState:
-        match = await self.store.get_match(match_id)
-        if not match:
-            raise ValueError("Match not found")
-        if match.phase == MatchPhase.ACTIVE:
-            return match
-        if len(match.player_order) < 2 or not all(
-            p.profile.draft_completed for p in match.players.values()
-        ):
-            raise ValueError("Both candidates must complete drafting before starting")
+        async with self.store.match_lock(match_id):
+            match = await self.store.get_match(match_id)
+            if not match:
+                raise ValueError("Match not found")
+            if match.phase != MatchPhase.PROLOGUE:
+                raise ValueError(f"Match can only be started from prologue (current: {match.phase.value})")
+            if len(match.player_order) < 2 or not all(
+                p.profile.draft_completed for p in match.players.values()
+            ):
+                raise ValueError("Both candidates must complete drafting before starting")
 
-        now = time.time()
-        match.phase = MatchPhase.ACTIVE
-        match.start_timestamp = now
-        match.end_timestamp = now + match.duration_seconds
-        match.rowan_location = random.choice(
-            [LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
-        )
-        await self.store.register_match_deadline(match.match_id, match.end_timestamp)
-        await self.store.save_match(match)
-        await self._emit_to_all_players(
-            match,
-            "match_started",
-            {
-                "phase": match.phase.value,
-                "start_timestamp": match.start_timestamp,
-                "end_timestamp": match.end_timestamp,
-                "duration_seconds": match.duration_seconds,
-                "rowan_location": match.rowan_location.value,
-            },
-        )
-        return match
+            now = time.time()
+            match.phase = MatchPhase.ACTIVE
+            match.start_timestamp = now
+            match.end_timestamp = now + match.duration_seconds
+            match.rowan_location = random.choice(
+                [LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
+            )
+            await self.store.register_match_deadline(match.match_id, match.end_timestamp)
+            await self.store.save_match(match)
+            await self._emit_to_all_players(
+                match,
+                "match_started",
+                {
+                    "phase": match.phase.value,
+                    "start_timestamp": match.start_timestamp,
+                    "end_timestamp": match.end_timestamp,
+                    "duration_seconds": match.duration_seconds,
+                    "rowan_location": match.rowan_location.value,
+                },
+            )
+            return match
+
+    async def request_conclude_match(self, match_id: str, player_id: str) -> MatchState:
+        """Allow concluding only from ACTIVE, requiring both human players in 2-player mode."""
+        async with self.store.match_lock(match_id):
+            match = await self.store.get_match(match_id)
+            if not match or player_id not in match.players:
+                raise ValueError("Invalid match or player")
+            if match.phase != MatchPhase.ACTIVE:
+                raise ValueError(f"Cannot conclude match from phase '{match.phase.value}'")
+
+            if player_id not in match.conclude_votes:
+                match.conclude_votes.append(player_id)
+                await self.store.save_match(match)
+
+            human_ids = [pid for pid, p in match.players.items() if not p.is_ai_opponent]
+            if all(hid in match.conclude_votes for hid in human_ids):
+                # Both human players agree (or solo human) -> finalise outside or inside
+                pass
+            else:
+                await self._emit_to_all_players(
+                    match,
+                    "conclude_requested",
+                    {
+                        "requested_by": match.players[player_id].display_name,
+                        "conclude_votes": match.conclude_votes,
+                    },
+                )
+                return match
+
+        return await self.finalise_match(match_id)
 
     async def move_player(
         self, match_id: str, player_id: str, location: LocationId
     ) -> MatchState:
-        match = await self.store.get_match(match_id)
-        if not match or player_id not in match.players:
-            raise ValueError("Invalid match or player")
-        if match.phase != MatchPhase.ACTIVE:
-            raise ValueError("Navigation is only allowed during active court session")
+        async with self.store.match_lock(match_id):
+            match = await self.store.get_match(match_id)
+            if not match or player_id not in match.players:
+                raise ValueError("Invalid match or player")
+            if match.phase != MatchPhase.ACTIVE:
+                raise ValueError("Navigation is only allowed during active court session")
 
-        mover = match.players[player_id]
-        from_loc = mover.current_location
-        mover.current_location = location
-        mover.pos_x = 480.0
-        mover.pos_y = 400.0
-        # Sir Rowan naturally patrols castle rooms without revealing his secret
-        if random.random() < 0.35:
-            match.rowan_location = random.choice(
-                [LocationId.THRONE_ROOM, LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
-            )
-        await self.store.save_match(match)
+            mover = match.players[player_id]
+            from_loc = mover.current_location
+            mover.current_location = location
+            mover.pos_x = 480.0
+            mover.pos_y = 400.0
+            if random.random() < 0.35:
+                match.rowan_location = random.choice(
+                    [LocationId.THRONE_ROOM, LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
+                )
+            await self.store.save_match(match)
+
         if not mover.is_ai_opponent:
             await self._emit_to_player(
                 match,
@@ -375,7 +459,6 @@ class MatchCoordinator:
                 },
             )
 
-        # Broadcast physical room transition to the rival (never private chats/scores)
         for other_id, other in match.players.items():
             if other_id != player_id and not other.is_ai_opponent:
                 await self._emit_to_player(
@@ -738,6 +821,7 @@ class MatchCoordinator:
                     "questions_asked": len(updated_state.questions_asked_ids),
                     "max_questions": updated_state.max_questions,
                     "interview_remaining_seconds": iv_rem,
+                    "ai_fallback": self.llm.settings.llm_provider.lower() == "fallback",
                 },
             )
             return
@@ -886,6 +970,7 @@ class MatchCoordinator:
                 "dialogue": llm_resp.dialogue,
                 "message_id": event["message_id"],
                 "times_spoken": updated_state.times_spoken,
+                "ai_fallback": llm_resp.used_fallback,
             },
         )
 
