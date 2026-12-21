@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     match_duration_seconds: int = 900  # 15 minutes
     rate_limit_max_tokens: int = 3
     rate_limit_refill_seconds: float = 2.0
+    lobby_rate_limit_rpm: int = 20
 
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql+asyncpg://crown:crownpass@localhost:5432/last_crown"

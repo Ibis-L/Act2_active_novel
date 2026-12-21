@@ -35,14 +35,23 @@ flowchart TD
 
 ## Measured Benchmarks & AI Cost
 
-Measured locally via [`load_tests/local_benchmark.py`](load_tests/local_benchmark.py) (`InMemoryStore` + FastAPI `TestClient`, 25 sequential match flows):
+### 1. Live Docker Stack (`k6` — 50 Concurrent VUs, Nginx → FastAPI → Redis → PostgreSQL)
+Measured via `k6 run load_tests/k6_match_load.js` (407 full match lifecycles, 1,221 HTTP requests, 407 WebSocket sessions):
 
+| Metric | Measured Result |
+| :--- | :--- |
+| **Max Concurrent VUs / Matches** | `50 VUs` (`407` completed match lifecycles in 60s) |
+| **HTTP Error Rate (`http_req_failed`)** | **`0.00%`** (`0 / 1,221` failed; `100%` check pass rate) |
+| **HTTP Latency (median / p95)** | `257.56 ms` / `3.04 s` *(single Uvicorn worker; 14 DB writes on draft)* |
+| **WebSocket Connect Latency (p50 / p95)** | `28.25 ms` / `71.46 ms` |
+| **Estimated AI Cost per 15-min Match** | ~12k–18k total tokens (~`< $0.01` on Groq / Gemini Flash) |
+
+### 2. Local In-Process ASGI Benchmark (`load_tests/local_benchmark.py`, 25 Match Flows)
 | Metric | Measured Result |
 | :--- | :--- |
 | **HTTP API Latency (p50 / p95)** | `6.82 ms` / `11.47 ms` |
 | **WebSocket Auth + Move (p50 / p95)** | `10.80 ms` / `15.49 ms` |
 | **IP Rate Limiter Enforcement** | Enforced `HTTP 429` cleanly at `20 RPM` |
-| **Estimated AI Cost per 15-min Match** | ~12k–18k total tokens (~`< $0.01` on Groq / Gemini Flash) |
 
 To run the full distributed `k6` load test against Docker (`Nginx + FastAPI + Redis + PostgreSQL`):
 ```bash

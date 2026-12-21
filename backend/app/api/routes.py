@@ -135,7 +135,9 @@ async def create_match(
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
     client_ip = request.client.host if request.client else "unknown"
-    if not await coordinator.store.check_ip_rate_limit(client_ip, scope="create", max_rpm=20):
+    if not await coordinator.store.check_ip_rate_limit(
+        client_ip, scope="create", max_rpm=coordinator.settings.lobby_rate_limit_rpm
+    ):
         raise HTTPException(status_code=429, detail="Too many match creation requests")
     match, player = await coordinator.create_match(
         body.player_name, solo_ai_opponent=body.solo_ai_opponent

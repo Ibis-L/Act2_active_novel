@@ -29,6 +29,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql+asyncpg://crown:${POSTGRES_PASSWORD:-crownpass}@postgres:5432/last_crown
       CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:3000
+      LOBBY_RATE_LIMIT_RPM: ${LOBBY_RATE_LIMIT_RPM:-20}
     depends_on:
       postgres:
         condition: service_healthy

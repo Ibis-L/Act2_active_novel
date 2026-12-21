@@ -47,10 +47,11 @@ export default function () {
   });
   check(startRes, { "match started": (r) => r.status === 200 });
 
-  // 4. WebSocket connect, move to War Council, and address Aldric
-  const wsUrl = `${BASE_WS}/ws/${matchId}?token=${encodeURIComponent(token)}`;
+  // 4. WebSocket connect, first-frame auth, move to War Council, and address Aldric
+  const wsUrl = `${BASE_WS}/ws/${matchId}`;
   ws.connect(wsUrl, {}, function (socket) {
     socket.on("open", () => {
+      socket.send(JSON.stringify({ type: "auth", token: token }));
       socket.send(JSON.stringify({ type: "move_location", location: "war_council" }));
       socket.send(
         JSON.stringify({
@@ -61,7 +62,7 @@ export default function () {
           text: "I pledge disciplined administration and balanced royal budgets.",
         })
       );
-      socket.setTimeout(() => socket.close(), 1500);
+      socket.setTimeout(() => socket.close(), 1200);
     });
   });
 
