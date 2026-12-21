@@ -9,6 +9,29 @@ on:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: crown
+          POSTGRES_PASSWORD: crownpass
+          POSTGRES_DB: last_crown
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,7 +39,11 @@ jobs:
           python-version: "3.13"
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
-      - name: Run pytest suite & AI evals
+      - name: Run pytest suite, AI evals & live Redis/Postgres recovery test
+        env:
+          RUN_LIVE_DB_TESTS: "1"
+          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgresql+asyncpg://crown:crownpass@localhost:5432/last_crown
         run: python -m pytest backend/tests -v
 
   frontend-build:

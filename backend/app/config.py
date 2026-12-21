@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     # LLM settings
     llm_provider: str = "fallback"  # groq | gemini | cerebras | openai | ollama | fallback
+    embedding_provider: str = ""  # Optional override: gemini | openai | ollama | fallback
     llm_timeout_seconds: float = 20.0
     llm_max_retries: int = 2
 

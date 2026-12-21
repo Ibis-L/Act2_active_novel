@@ -208,7 +208,7 @@ class LLMAdapter:
         import math
         from app.storage.store import simple_text_embedding
 
-        provider = self.settings.llm_provider.lower()
+        provider = (self.settings.embedding_provider or self.settings.llm_provider).lower()
         timeout = httpx.Timeout(8.0)
 
         try:
