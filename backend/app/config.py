@@ -3,6 +3,8 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import List
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -31,6 +33,34 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql+asyncpg://crown:crownpass@localhost:5432/last_crown"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_asyncpg_url(cls, v: str) -> str:
+        """Convert standard postgresql://?sslmode=require URLs (e.g. Neon) for asyncpg."""
+        if not isinstance(v, str) or not v.strip():
+            return v
+        url = v.strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+        parsed = urlparse(url)
+        qs = parse_qs(parsed.query)
+        changed = False
+        if "sslmode" in qs:
+            sslmode = qs.pop("sslmode")[0]
+            if sslmode in ("require", "verify-ca", "verify-full") and "ssl" not in qs:
+                qs["ssl"] = ["require"]
+            changed = True
+        if "channel_binding" in qs:
+            qs.pop("channel_binding")
+            changed = True
+        if changed:
+            new_query = urlencode(qs, doseq=True)
+            url = urlunparse(parsed._replace(query=new_query))
+        return url
 
     # LLM settings
     llm_provider: str = "fallback"  # groq | gemini | cerebras | openai | ollama | fallback
