@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     port: int = 8000
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     jwt_secret: str = "dev-secret-last-crown-key"
+    byok_encryption_key: str = ""  # Optional Fernet key; if empty, ephemeral per-process Fernet key is used
+    metrics_token: str = ""  # Bearer token required for /metrics in production
 
     match_duration_seconds: int = 900  # 15 minutes
     rate_limit_max_tokens: int = 3

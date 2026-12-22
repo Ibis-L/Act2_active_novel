@@ -12,6 +12,7 @@ import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
+from cryptography.fernet import Fernet
 
 from app.config import Settings
 from app.models.schemas import (
@@ -107,6 +108,8 @@ class InMemoryStore:
         self._stream_workers: Dict[Tuple[str, str], asyncio.Task[Any]] = {}
         self._deadlines: Dict[str, float] = {}
         self._player_groq_keys: Dict[Tuple[str, str], str] = {}
+        raw_fernet = (settings.byok_encryption_key or "").strip().encode("utf-8")
+        self._fernet = Fernet(raw_fernet if raw_fernet else Fernet.generate_key())
 
     async def init(self) -> None:
         return None
@@ -361,22 +364,7 @@ class InMemoryStore:
     async def get_security_logs(self, match_id: str) -> List[Dict[str, Any]]:
         return [x for x in self._security_logs if x["match_id"] == match_id]
 
-    # --- Ephemeral Encrypted Player Groq API Key Vault (never persisted to Postgres) ---
-
-    def _xor_stream(self, data: bytes, nonce: bytes) -> bytes:
-        key_material = self.settings.jwt_secret.encode("utf-8")
-        out = bytearray(len(data))
-        counter = 0
-        pos = 0
-        while pos < len(data):
-            block = hashlib.sha256(key_material + nonce + counter.to_bytes(4, "big")).digest()
-            for b in block:
-                if pos >= len(data):
-                    break
-                out[pos] = data[pos] ^ b
-                pos += 1
-            counter += 1
-        return bytes(out)
+    # --- Ephemeral Fernet-Encrypted Player Groq API Key Vault (never persisted to Postgres) ---
 
     async def set_player_groq_key(self, match_id: str, player_id: str, api_key: str) -> None:
         cleaned = api_key.strip()
@@ -611,19 +599,18 @@ class RedisPostgresStore(InMemoryStore):
         await super().set_player_groq_key(match_id, player_id, api_key)
         cleaned = api_key.strip()
         if self._redis is not None and cleaned:
-            import os
-
-            nonce = os.urandom(16)
-            ct = self._xor_stream(cleaned.encode("utf-8"), nonce)
-            payload = f"{nonce.hex()}:{ct.hex()}"
-            await self._redis.set(f"byok:{match_id}:{player_id}", payload, ex=7200)
+            token = self._fernet.encrypt(cleaned.encode("utf-8")).decode("ascii")
+            await self._redis.set(f"byok:{match_id}:{player_id}", token, ex=7200)
 
     async def get_player_groq_key(self, match_id: str, player_id: str) -> Optional[str]:
         if self._redis is not None:
             raw = await self._redis.get(f"byok:{match_id}:{player_id}")
-            if raw and ":" in raw:
-                n_hex, ct_hex = raw.split(":", 1)
-                return self._xor_stream(bytes.fromhex(ct_hex), bytes.fromhex(n_hex)).decode("utf-8")
+            if raw:
+                try:
+                    return self._fernet.decrypt(raw.encode("ascii")).decode("utf-8")
+                except Exception as exc:
+                    logger.warning("Failed decrypting BYOK key for %s/%s: %s", match_id, player_id, exc)
+                    return None
         return await super().get_player_groq_key(match_id, player_id)
 
     async def has_player_groq_key(self, match_id: str, player_id: str) -> bool:

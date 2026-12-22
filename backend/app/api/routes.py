@@ -128,13 +128,23 @@ def _build_player_safe_snapshot(
     }
 
 
+def _get_client_ip(request: Request) -> str:
+    xff = request.headers.get("X-Forwarded-For")
+    if xff:
+        return xff.split(",")[0].strip()
+    xri = request.headers.get("X-Real-IP")
+    if xri:
+        return xri.strip()
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/api/matches")
 async def create_match(
     body: CreateMatchRequest,
     request: Request,
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     if not await coordinator.store.check_ip_rate_limit(
         client_ip, scope="create", max_rpm=coordinator.settings.lobby_rate_limit_rpm
     ):
@@ -159,7 +169,7 @@ async def join_match(
     request: Request,
     coordinator: MatchCoordinator = Depends(get_coordinator),
 ) -> Dict[str, Any]:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     if not await coordinator.store.check_ip_rate_limit(client_ip, scope="join", max_rpm=30):
         raise HTTPException(status_code=429, detail="Too many join requests")
     try:

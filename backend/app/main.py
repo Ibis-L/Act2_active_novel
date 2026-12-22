@@ -76,7 +76,12 @@ def create_app() -> FastAPI:
         return {"status": "ok", "service": "the-last-crown", **store_health}
 
     @app.get("/metrics")
-    async def metrics() -> Response:
+    async def metrics(request: Request) -> Response:
+        if settings.metrics_token or settings.app_env.lower() == "production":
+            auth_hdr = request.headers.get("Authorization", "")
+            tok = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else request.headers.get("X-Metrics-Token", "")
+            if not settings.metrics_token or tok != settings.metrics_token:
+                return Response(status_code=403, content="Forbidden")
         return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     return app

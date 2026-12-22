@@ -335,31 +335,36 @@ class MatchCoordinator:
             player.profile.draft_completed = True
             player.ready = True
 
-            # Initialise baseline NPC scores for this candidate (hidden from player!)
-            for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
-                init_score = compute_initial_npc_score(npc_id, player.profile)
-                await self.store.update_npc_state_atomic(
+            # Initialise baseline NPC scores concurrently (hidden from player!)
+            init_tasks = [
+                self.store.update_npc_state_atomic(
                     match_id,
                     npc_id,
                     player_id,
-                    lambda s, val=init_score: s.model_copy(update={"raw_score": val}),
+                    lambda s, val=compute_initial_npc_score(npc_id, player.profile): s.model_copy(
+                        update={"raw_score": val}
+                    ),
                 )
+                for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]
+            ]
 
-            # If solo AI rival exists, initialise their NPC scores too
             for pid, p in match.players.items():
                 if p.is_ai_opponent and p.profile.draft_completed:
                     for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
                         ai_score = compute_initial_npc_score(npc_id, p.profile)
                         rng = random.Random(f"{match_id}:{pid}:{npc_id.value}")
                         sim_bonus = round(rng.uniform(-0.8, 1.4), 2)
-                        await self.store.update_npc_state_atomic(
-                            match_id,
-                            npc_id,
-                            pid,
-                            lambda s, val=round(ai_score + sim_bonus, 2): s.model_copy(
-                                update={"raw_score": val}
-                            ),
+                        init_tasks.append(
+                            self.store.update_npc_state_atomic(
+                                match_id,
+                                npc_id,
+                                pid,
+                                lambda s, val=round(ai_score + sim_bonus, 2): s.model_copy(
+                                    update={"raw_score": val}
+                                ),
+                            )
                         )
+            await asyncio.gather(*init_tasks)
 
             if len(match.player_order) == 2 and all(
                 p.profile.draft_completed for p in match.players.values()
@@ -1033,12 +1038,17 @@ class MatchCoordinator:
                 return match
 
             match.phase = MatchPhase.FINALISING
-            npc_states: Dict[Tuple[str, str], NPCCandidateState] = {}
-            for pid in match.player_order:
-                for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]:
-                    npc_states[(npc_id.value, pid)] = await self.store.get_npc_state(
-                        match_id, npc_id, pid
-                    )
+            pairs = [
+                (npc_id, pid)
+                for pid in match.player_order
+                for npc_id in [*OFFICIAL_NPCS, NpcId.ROWAN]
+            ]
+            states_list = await asyncio.gather(
+                *[self.store.get_npc_state(match_id, npc_id, pid) for npc_id, pid in pairs]
+            )
+            npc_states: Dict[Tuple[str, str], NPCCandidateState] = {
+                (npc_id.value, pid): st for (npc_id, pid), st in zip(pairs, states_list)
+            }
 
             voting_result = compute_final_voting(match, npc_states)
             match.voting_result = voting_result

@@ -10,7 +10,7 @@ A server-authoritative, real-time multiplayer AI-powered medieval political nego
 
 ```mermaid
 flowchart TD
-    Browser["Player Browser (Next.js 16 + 2D Castle Canvas)"] -->|HTTPS / WSS| Nginx["Nginx Reverse Proxy"]
+    Browser["Player Browser (Next.js 16 + 2D Castle Canvas)"] -->|HTTPS/WSS Edge TLS or Local HTTP| Nginx["Reverse Proxy (Vercel/Render Edge or Nginx)"]
     Nginx -->|/api & /ws| Gateway["FastAPI WebSocket & REST Gateway"]
     Gateway -->|First-Frame JWT + IP Rate Limit| Auth["Auth & Guardrail Screening"]
     Auth -->|XADD Stream per match_id:npc_id| Streams["Redis Streams + ZSET Deadlines"]
@@ -42,9 +42,11 @@ Measured via `k6 run load_tests/k6_match_load.js` (407 full match lifecycles, 1,
 | :--- | :--- |
 | **Max Concurrent VUs / Matches** | `50 VUs` (`407` completed match lifecycles in 60s) |
 | **HTTP Error Rate (`http_req_failed`)** | **`0.00%`** (`0 / 1,221` failed; `100%` check pass rate) |
-| **HTTP Latency (median / p95)** | `257.56 ms` / `3.04 s` *(single Uvicorn worker; 14 DB writes on draft)* |
+| **HTTP Latency (median / p95)** | `257.56 ms` / `3.04 s` *(measured before parallelizing 14 sequential `submit_draft` DB writes; single Uvicorn worker)* |
 | **WebSocket Connect Latency (p50 / p95)** | `28.25 ms` / `71.46 ms` |
 | **Estimated AI Cost per 15-min Match** | ~12k–18k total tokens (~`< $0.01` on Groq / Gemini Flash) |
+
+> **Latency Root Cause & Fix:** The initial `3.04 s` p95 HTTP latency during the 50-VU `k6` burst was caused by `submit_draft` executing 14 sequential NPC state initializations (`7 NPCs × 2 players`) on a single Uvicorn worker. `submit_draft` and `finalise_match` have since been parallelized with `asyncio.gather()`, and live turn PostgreSQL writes were moved off the hot path.
 
 ### 2. Local In-Process ASGI Benchmark (`load_tests/local_benchmark.py`, 25 Match Flows)
 | Metric | Measured Result |

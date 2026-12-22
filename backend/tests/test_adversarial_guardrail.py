@@ -68,3 +68,21 @@ def test_deterministic_blake2b_embedding() -> None:
     e2 = simple_text_embedding("Protect the royal treasury and trade routes")
     assert len(e1) == 64
     assert e1 == e2
+
+
+def test_metrics_requires_token_when_configured(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from app.config import get_settings
+    from app.main import create_app
+
+    monkeypatch.setenv("METRICS_TOKEN", "super-secret-metrics-token")
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+        with TestClient(app) as client:
+            assert client.get("/metrics").status_code == 403
+            ok = client.get("/metrics", headers={"Authorization": "Bearer super-secret-metrics-token"})
+            assert ok.status_code == 200
+    finally:
+        monkeypatch.delenv("METRICS_TOKEN", raising=False)
+        get_settings.cache_clear()
