@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     llm_model_guardrail: str = ""
 
     groq_api_key: str = ""
-    groq_model: str = "openai/gpt-oss-20b"
+    groq_model: str = "llama-3.3-70b-versatile"
     groq_rpm: int = 25
 
     gemini_api_key: str = ""

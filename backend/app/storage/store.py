@@ -406,6 +406,12 @@ class RedisPostgresStore(InMemoryStore):
         self._pg_engine = None
         self._pg_session_factory = None
         self._redis_stream_tasks: Dict[Tuple[str, str], asyncio.Task[Any]] = {}
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
+
+    def _spawn_bg(self, coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
 
     async def init(self) -> None:
         try:
@@ -437,6 +443,8 @@ class RedisPostgresStore(InMemoryStore):
 
     async def close(self) -> None:
         await super().close()
+        if self._bg_tasks:
+            await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
         for t in self._redis_stream_tasks.values():
             t.cancel()
         self._redis_stream_tasks.clear()
@@ -539,6 +547,15 @@ class RedisPostgresStore(InMemoryStore):
             await self._redis.set(f"match:{match.match_id}", match.model_dump_json(), ex=7200)
             await self._redis.set(f"room:{match.room_code.upper()}", match.match_id, ex=7200)
         if self._pg_session_factory is not None:
+            if match.finalised:
+                await self._persist_match_pg(match)
+            else:
+                self._spawn_bg(self._persist_match_pg(match))
+
+    async def _persist_match_pg(self, match: MatchState) -> None:
+        if self._pg_session_factory is None:
+            return
+        try:
             from sqlalchemy.dialects.postgresql import insert as pg_insert
             from app.storage.db_models import MatchRecord
 
@@ -570,6 +587,8 @@ class RedisPostgresStore(InMemoryStore):
                 )
                 await session.execute(stmt)
                 await session.commit()
+        except Exception as exc:
+            logger.warning("Background PG save_match failed: %s", exc)
 
     async def get_match(self, match_id: str) -> Optional[MatchState]:
         if self._redis is not None:
@@ -703,30 +722,42 @@ class RedisPostgresStore(InMemoryStore):
             if self._redis is not None:
                 await self._redis.set(rkey, updated.model_dump_json(), ex=7200)
             if self._pg_session_factory is not None:
-                from sqlalchemy.dialects.postgresql import insert as pg_insert
-                from app.storage.db_models import NPCCandidateStateRecord
-
-                async with self._pg_session_factory() as session:
-                    stmt = (
-                        pg_insert(NPCCandidateStateRecord)
-                        .values(
-                            match_id=match_id,
-                            npc_id=npc_id.value,
-                            candidate_id=candidate_id,
-                            version=updated.version,
-                            state_json=updated.model_dump(),
-                        )
-                        .on_conflict_do_update(
-                            index_elements=["match_id", "npc_id", "candidate_id"],
-                            set_={
-                                "version": updated.version,
-                                "state_json": updated.model_dump(),
-                            },
-                        )
-                    )
-                    await session.execute(stmt)
-                    await session.commit()
+                self._spawn_bg(
+                    self._persist_npc_state_pg(match_id, npc_id, candidate_id, updated)
+                )
             return updated
+
+    async def _persist_npc_state_pg(
+        self, match_id: str, npc_id: NpcId, candidate_id: str, updated: NPCCandidateState
+    ) -> None:
+        if self._pg_session_factory is None:
+            return
+        try:
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+            from app.storage.db_models import NPCCandidateStateRecord
+
+            async with self._pg_session_factory() as session:
+                stmt = (
+                    pg_insert(NPCCandidateStateRecord)
+                    .values(
+                        match_id=match_id,
+                        npc_id=npc_id.value,
+                        candidate_id=candidate_id,
+                        version=updated.version,
+                        state_json=updated.model_dump(),
+                    )
+                    .on_conflict_do_update(
+                        index_elements=["match_id", "npc_id", "candidate_id"],
+                        set_={
+                            "version": updated.version,
+                            "state_json": updated.model_dump(),
+                        },
+                    )
+                )
+                await session.execute(stmt)
+                await session.commit()
+        except Exception as exc:
+            logger.warning("Background PG npc_state save failed: %s", exc)
 
     async def enqueue_npc_event(
         self,
@@ -735,41 +766,14 @@ class RedisPostgresStore(InMemoryStore):
         event: Dict[str, Any],
         worker_handler: Callable[[Dict[str, Any]], Any],
     ) -> None:
-        if self._redis is None:
-            await super().enqueue_npc_event(match_id, npc_id, event, worker_handler)
-            return
-
-        stream_key = f"stream:match:{match_id}:npc:{npc_id.value}"
-        group_name = "npc_workers"
-        pair = (match_id, npc_id.value)
-
-        if pair not in self._redis_stream_tasks:
+        # Log event to durable Redis Stream without polling xreadgroup(block=2000)
+        if self._redis is not None:
             try:
-                await self._redis.xgroup_create(stream_key, group_name, id="0", mkstream=True)
+                stream_key = f"stream:match:{match_id}:npc:{npc_id.value}"
+                await self._redis.xadd(stream_key, {"payload": json.dumps(event)}, maxlen=500)
             except Exception as exc:
-                logger.debug("xgroup_create note for %s: %s", stream_key, exc)
-
-            async def _stream_consumer() -> None:
-                consumer_id = f"worker_{uuid.uuid4().hex[:6]}"
-                while True:
-                    try:
-                        entries = await self._redis.xreadgroup(
-                            group_name, consumer_id, {stream_key: ">"}, count=1, block=2000
-                        )
-                        for _, msgs in entries:
-                            for msg_id, fields in msgs:
-                                payload = json.loads(fields["payload"])
-                                await worker_handler(payload)
-                                await self._redis.xack(stream_key, group_name, msg_id)
-                    except asyncio.CancelledError:
-                        break
-                    except Exception as exc:
-                        logger.warning("Redis stream consumer error (%s): %s", stream_key, exc)
-                        await asyncio.sleep(0.5)
-
-            self._redis_stream_tasks[pair] = asyncio.create_task(_stream_consumer())
-
-        await self._redis.xadd(stream_key, {"payload": json.dumps(event)}, maxlen=1000)
+                logger.warning("Redis xadd failed: %s", exc)
+        await super().enqueue_npc_event(match_id, npc_id, event, worker_handler)
 
     async def publish_player_event(
         self, match_id: str, player_id: str, envelope: WSEventEnvelope

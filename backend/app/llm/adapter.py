@@ -47,6 +47,8 @@ class LLMAdapter:
         if override:
             return override
         provider = self.settings.llm_provider.lower()
+        if provider == "groq" and task in ("evaluation", "guardrail", "summarisation"):
+            return "llama-3.1-8b-instant"
         return {
             "groq": self.settings.groq_model,
             "gemini": self.settings.gemini_model,
