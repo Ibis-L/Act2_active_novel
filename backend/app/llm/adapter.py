@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import time
-from collections import deque
+from collections import defaultdict, deque
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Type, TypeVar
 
 logger = logging.getLogger("last_crown.llm")
@@ -33,8 +34,8 @@ class LLMAdapter:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._groq_timestamps: Deque[float] = deque()
-        self._groq_lock = asyncio.Lock()
+        self._groq_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+        self._groq_locks: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._key_invalid: Dict[str, bool] = {}
 
     def _model_for_task(self, task: str) -> str:
@@ -58,17 +59,20 @@ class LLMAdapter:
             "fallback": "deterministic-medieval-v1",
         }.get(provider, "deterministic-medieval-v1")
 
-    async def _wait_for_groq_rate_limit(self) -> None:
+    async def _wait_for_groq_rate_limit(self, api_key: str = "") -> None:
         rpm = max(1, self.settings.groq_rpm)
-        async with self._groq_lock:
+        bucket_id = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16] if api_key else "default"
+        lock = self._groq_locks[bucket_id]
+        timestamps = self._groq_buckets[bucket_id]
+        async with lock:
             now = time.monotonic()
-            while self._groq_timestamps and (now - self._groq_timestamps[0]) >= 60.0:
-                self._groq_timestamps.popleft()
-            if len(self._groq_timestamps) >= rpm:
-                wait_for = 60.0 - (now - self._groq_timestamps[0]) + 0.05
+            while timestamps and (now - timestamps[0]) >= 60.0:
+                timestamps.popleft()
+            if len(timestamps) >= rpm:
+                wait_for = 60.0 - (now - timestamps[0]) + 0.05
                 if wait_for > 0:
                     await asyncio.sleep(wait_for)
-            self._groq_timestamps.append(time.monotonic())
+            timestamps.append(time.monotonic())
 
     @staticmethod
     def _extract_json(raw: str) -> Dict[str, Any]:
@@ -106,7 +110,7 @@ class LLMAdapter:
                     api_key = groq_api_key_override or self.settings.groq_api_key
                     if not api_key:
                         raise RuntimeError("Missing GROQ_API_KEY")
-                    await self._wait_for_groq_rate_limit()
+                    await self._wait_for_groq_rate_limit(api_key)
                     url = "https://api.groq.com/openai/v1/chat/completions"
                 elif provider == "cerebras":
                     if not self.settings.cerebras_api_key:
@@ -300,9 +304,9 @@ class LLMAdapter:
         """True SSE token streaming for OpenAI-compatible providers (Groq, Cerebras, OpenAI/vLLM)."""
         model = self._model_for_task("dialogue")
         if provider == "groq":
-            await self._wait_for_groq_rate_limit()
-            url = "https://api.groq.com/openai/v1/chat/completions"
             api_key = groq_api_key_override or self.settings.groq_api_key
+            await self._wait_for_groq_rate_limit(api_key)
+            url = "https://api.groq.com/openai/v1/chat/completions"
         elif provider == "cerebras":
             url = "https://api.cerebras.ai/v1/chat/completions"
             api_key = self.settings.cerebras_api_key

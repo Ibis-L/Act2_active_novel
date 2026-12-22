@@ -323,8 +323,11 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_center,_#1d1324_0%,_#0a080d_80%)] p-4 sm:p-6">
-      <div className="w-full max-w-6xl rounded-3xl border-2 border-gold/35 bg-[radial-gradient(circle_at_top,_rgba(26,46,35,0.45),_rgba(14,11,18,0.96))] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.8)] sm:p-8">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_#2b1622_0%,_#120b12_55%,_#09060a_100%)] p-4 sm:p-6">
+      <div className="pointer-events-none absolute left-8 top-12 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute right-8 top-12 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
+      <div className="relative w-full max-w-6xl rounded-3xl border-2 border-gold/45 bg-[linear-gradient(180deg,rgba(36,22,28,0.96),rgba(15,10,16,0.98))] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.85)] sm:p-8">
+        <div className="pointer-events-none absolute inset-3 rounded-2xl border border-gold/15" />
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gold/20 pb-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gold">

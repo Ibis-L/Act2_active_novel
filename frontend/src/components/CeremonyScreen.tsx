@@ -65,6 +65,11 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
   const isWinner = result.winner_player_id === snapshot.player.player_id;
   const revealedVotes = result.npc_votes.slice(0, revealedCount);
 
+  const shortCandidateName = (fullName: string) => {
+    const cleaned = fullName.replace(/^Prince(ss)?\s+/i, "").trim();
+    return cleaned ? cleaned.split(" ")[0] : fullName;
+  };
+
   // Live tally from revealed votes so far
   const myRevealedVotes = revealedVotes.filter(
     (v) => v.voted_for_player_id === snapshot.player.player_id
@@ -146,8 +151,8 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
                 <div className="mt-1 text-[10px] font-bold text-gold-bright">
                   {v.npc_name.split(" ").slice(-1)[0]}
                 </div>
-                <div className="text-[9px] text-parchment/60">
-                  {hasVoted ? v.voted_for_name.split(" ")[0] : "..."}
+                <div className="text-[9px] font-medium text-parchment/80">
+                  {hasVoted ? shortCandidateName(v.voted_for_name) : "..."}
                 </div>
               </motion.div>
             );

@@ -388,4 +388,9 @@ async def _async_test_byok_groq_key_isolation_and_cleanup_on_end() -> None:
     # Finalise match -> ephemeral key must be deleted
     await coord.finalise_match(match.match_id)
     assert await store.get_player_groq_key(match.match_id, p1.player_id) is None
+
+    # Full post-match cleanup purges match, room code, and NPC states
+    await store.cleanup_match_data(match.match_id)
+    assert await store.get_match(match.match_id) is None
+    assert await store.get_match_by_room_code(match.room_code) is None
     await store.close()

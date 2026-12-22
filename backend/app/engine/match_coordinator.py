@@ -536,7 +536,10 @@ class MatchCoordinator:
             if npc_id not in LOCATION_NPCS.get(player.current_location, []):
                 return False, f"{NPC_DEFINITIONS[npc_id].name} is not in this chamber"
 
-        allowed = await self.store.check_rate_limit(match_id, player_id)
+        has_byok = await self.store.has_player_groq_key(match_id, player_id)
+        allowed = await self.store.check_rate_limit(
+            match_id, player_id, scope="byok_msg" if has_byok else "msg"
+        )
         if not allowed:
             PLAYER_MESSAGES_TOTAL.labels(npc_id=npc_id.value, status="rate_limited").inc()
             return False, "Please wait a moment before addressing the court again"
@@ -1063,4 +1066,15 @@ class MatchCoordinator:
                 "match_completed",
                 {"voting_result": voting_result.model_dump()},
             )
+            asyncio.create_task(self._delayed_cleanup(match_id, delay_seconds=120.0))
             return match
+
+    async def _delayed_cleanup(self, match_id: str, delay_seconds: float = 120.0) -> None:
+        """Delete all match state, memories, and DB records after players finish viewing the ceremony."""
+        try:
+            await asyncio.sleep(delay_seconds)
+            await self.store.cleanup_match_data(match_id)
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.warning("Delayed cleanup failed for %s: %s", match_id, exc)

@@ -132,8 +132,12 @@ class InMemoryStore:
     async def check_rate_limit(self, match_id: str, player_id: str, scope: str = "msg") -> bool:
         key = f"rl:{scope}:{match_id}:{player_id}"
         now = time.monotonic()
-        max_tokens = float(self.settings.rate_limit_max_tokens if scope == "msg" else 15)
-        refill_sec = float(self.settings.rate_limit_refill_seconds if scope == "msg" else 0.15)
+        if scope == "byok_msg":
+            max_tokens, refill_sec = 10.0, 0.5
+        elif scope == "msg":
+            max_tokens, refill_sec = float(self.settings.rate_limit_max_tokens), float(self.settings.rate_limit_refill_seconds)
+        else:
+            max_tokens, refill_sec = 15.0, 0.15
 
         tokens, last_ts = self._rate_buckets.get(key, (max_tokens, now))
         elapsed = max(0.0, now - last_ts)
@@ -383,6 +387,31 @@ class InMemoryStore:
         for k in to_del:
             del self._player_groq_keys[k]
 
+    async def cleanup_match_data(self, match_id: str) -> None:
+        """Purge all ephemeral match data (memories, rumours, NPC states, chats) after game end."""
+        await self.delete_match_groq_keys(match_id)
+        match = self._matches.pop(match_id, None)
+        if match:
+            self._room_codes.pop(match.room_code.upper(), None)
+        self._deadlines.pop(match_id, None)
+        self._match_locks.pop(match_id, None)
+
+        for k in [k for k in self._npc_states if k[0] == match_id]:
+            del self._npc_states[k]
+        for k in [k for k in self._npc_locks if k[0] == match_id]:
+            del self._npc_locks[k]
+        for k in [k for k in self._stream_workers if k[0] == match_id]:
+            task = self._stream_workers.pop(k)
+            task.cancel()
+        for k in [k for k in self._stream_queues if k[0] == match_id]:
+            del self._stream_queues[k]
+        for ch in [c for c in self._event_history if c.startswith(f"{match_id}:")]:
+            del self._event_history[ch]
+
+        self._memory_facts = [f for f in self._memory_facts if f.match_id != match_id]
+        self._rumours = [r for r in self._rumours if r.match_id != match_id]
+        self._security_logs = [s for s in self._security_logs if s["match_id"] != match_id]
+
 
 class RedisPostgresStore(InMemoryStore):
     """Production store backed by Redis (Streams, Pub/Sub, Lua RL, ZSET, Locks) + PostgreSQL/pgvector."""
@@ -489,8 +518,12 @@ class RedisPostgresStore(InMemoryStore):
         if self._redis is None or self._rate_script is None:
             return await super().check_rate_limit(match_id, player_id, scope)
         key = f"rl:{scope}:{match_id}:{player_id}"
-        max_tokens = self.settings.rate_limit_max_tokens if scope == "msg" else 15
-        refill = self.settings.rate_limit_refill_seconds if scope == "msg" else 0.15
+        if scope == "byok_msg":
+            max_tokens, refill = 10, 0.5
+        elif scope == "msg":
+            max_tokens, refill = self.settings.rate_limit_max_tokens, self.settings.rate_limit_refill_seconds
+        else:
+            max_tokens, refill = 15, 0.15
         res = await self._rate_script(keys=[key], args=[max_tokens, refill, time.time()])
         return int(res[0]) == 1
 
@@ -625,6 +658,60 @@ class RedisPostgresStore(InMemoryStore):
             keys = await self._redis.keys(f"byok:{match_id}:*")
             if keys:
                 await self._redis.delete(*keys)
+
+    async def cleanup_match_data(self, match_id: str) -> None:
+        match = await self.get_match(match_id)
+        await super().cleanup_match_data(match_id)
+
+        if self._redis is not None:
+            try:
+                patterns = [
+                    f"match:{match_id}",
+                    f"npc:{match_id}:*",
+                    f"stream:match:{match_id}:*",
+                    f"replay:{match_id}:*",
+                    f"byok:{match_id}:*",
+                ]
+                if match:
+                    patterns.append(f"room:{match.room_code.upper()}")
+                for pat in patterns:
+                    if "*" in pat:
+                        found = await self._redis.keys(pat)
+                        if found:
+                            await self._redis.delete(*found)
+                    else:
+                        await self._redis.delete(pat)
+            except Exception as exc:
+                logger.warning("Redis cleanup_match_data failed for %s: %s", match_id, exc)
+
+        if self._pg_session_factory is not None:
+            try:
+                from sqlalchemy import delete
+                from app.storage.db_models import (
+                    MatchRecord,
+                    MemoryFactRecord,
+                    NPCCandidateStateRecord,
+                    SecurityAuditRecord,
+                )
+
+                async with self._pg_session_factory() as session:
+                    await session.execute(
+                        delete(MemoryFactRecord).where(MemoryFactRecord.match_id == match_id)
+                    )
+                    await session.execute(
+                        delete(NPCCandidateStateRecord).where(
+                            NPCCandidateStateRecord.match_id == match_id
+                        )
+                    )
+                    await session.execute(
+                        delete(SecurityAuditRecord).where(SecurityAuditRecord.match_id == match_id)
+                    )
+                    await session.execute(
+                        delete(MatchRecord).where(MatchRecord.match_id == match_id)
+                    )
+                    await session.commit()
+            except Exception as exc:
+                logger.warning("Postgres cleanup_match_data failed for %s: %s", match_id, exc)
 
     async def get_match_by_room_code(self, room_code: str) -> Optional[MatchState]:
         code = room_code.upper()
