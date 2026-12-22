@@ -365,3 +365,27 @@ async def _async_test_interview_lifecycle_hostile_termination_and_plus10_lockout
     assert latest_match.npc_locked_by.get(NpcId.DARIUS.value) == p2.player_id
 
     await store.close()
+
+
+def test_byok_groq_key_isolation_and_cleanup_on_end() -> None:
+    asyncio.run(_async_test_byok_groq_key_isolation_and_cleanup_on_end())
+
+
+async def _async_test_byok_groq_key_isolation_and_cleanup_on_end() -> None:
+    settings = Settings(use_inmemory_store=True, llm_provider="fallback")
+    store = InMemoryStore(settings)
+    await store.init()
+    coord = MatchCoordinator(store, LLMAdapter(settings), settings)
+
+    match, p1 = await coord.create_match(
+        "Prince Damian", solo_ai_opponent=False, groq_api_key="gsk_p1_ephemeral_secret_123456"
+    )
+    match, p2 = await coord.join_match(match.room_code, "Prince Cedric", groq_api_key=None)
+
+    assert await store.get_player_groq_key(match.match_id, p1.player_id) == "gsk_p1_ephemeral_secret_123456"
+    assert await store.get_player_groq_key(match.match_id, p2.player_id) is None
+
+    # Finalise match -> ephemeral key must be deleted
+    await coord.finalise_match(match.match_id)
+    assert await store.get_player_groq_key(match.match_id, p1.player_id) is None
+    await store.close()

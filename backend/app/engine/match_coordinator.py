@@ -207,7 +207,12 @@ class MatchCoordinator:
             if not p.is_ai_opponent:
                 await self._emit_to_player(match, pid, event_type, payload)
 
-    async def create_match(self, player_name: str, solo_ai_opponent: bool = False) -> Tuple[MatchState, PlayerSession]:
+    async def create_match(
+        self,
+        player_name: str,
+        solo_ai_opponent: bool = False,
+        groq_api_key: Optional[str] = None,
+    ) -> Tuple[MatchState, PlayerSession]:
         match_id = f"match_{uuid.uuid4().hex[:10]}"
         room_code = await self._generate_unique_room_code()
 
@@ -241,6 +246,8 @@ class MatchCoordinator:
             match.player_order.append(p2.player_id)
 
         await self.store.save_match(match)
+        if groq_api_key and groq_api_key.strip():
+            await self.store.set_player_groq_key(match_id, p1_id, groq_api_key.strip())
         return match, p1
 
     def _create_ai_rival(self) -> PlayerSession:
@@ -266,7 +273,9 @@ class MatchCoordinator:
             ),
         )
 
-    async def join_match(self, room_code: str, player_name: str) -> Tuple[MatchState, PlayerSession]:
+    async def join_match(
+        self, room_code: str, player_name: str, groq_api_key: Optional[str] = None
+    ) -> Tuple[MatchState, PlayerSession]:
         initial = await self.store.get_match_by_room_code(room_code)
         if not initial:
             raise ValueError("Match room not found")
@@ -295,6 +304,8 @@ class MatchCoordinator:
             match.player_order.append(p2_id)
             match.phase = MatchPhase.DRAFTING
             await self.store.save_match(match)
+            if groq_api_key and groq_api_key.strip():
+                await self.store.set_player_groq_key(match.match_id, p2_id, groq_api_key.strip())
             await self._emit_to_all_players(
                 match,
                 "match_phase_changed",
@@ -640,6 +651,7 @@ class MatchCoordinator:
             return
 
         # Step 5: Context Assembly (outside any lock!)
+        player_groq_key = await self.store.get_player_groq_key(match_id, player_id)
         remaining = self.remaining_seconds(match)
         q_emb = await self.llm.embed_text(text)
         system_prompt, messages = await assemble_npc_context(
@@ -704,6 +716,7 @@ class MatchCoordinator:
                 rubric=curr_q.rubric if curr_q else "Evaluate clarity, competence, and accountability.",
                 player_answer=text,
                 prior_promises=npc_state.promises_made,
+                groq_api_key_override=player_groq_key,
             )
 
             # Calculate prospective score to determine outcome
@@ -747,6 +760,7 @@ class MatchCoordinator:
                 next_question_prompt=next_q.prompt if next_q else None,
                 outcome=outcome,
                 on_token=on_token,
+                groq_api_key_override=player_groq_key,
             )
 
             def _mutate_interview(current: NPCCandidateState) -> NPCCandidateState:
@@ -884,6 +898,7 @@ class MatchCoordinator:
             scandal_ids=[s.id for s in player.profile.scandal_cards],
             legacy_ids=[c.id for c in player.profile.legacy_cards],
             on_token=on_token,
+            groq_api_key_override=player_groq_key,
         )
 
         # Scale down pre-interview sentiment impact according to NPC nature
@@ -1030,6 +1045,7 @@ class MatchCoordinator:
             match.finalised = True
             match.phase = MatchPhase.COMPLETED
             await self.store.clear_match_deadline(match_id)
+            await self.store.delete_match_groq_keys(match_id)
             await self.store.save_match(match)
 
             await self._emit_to_all_players(

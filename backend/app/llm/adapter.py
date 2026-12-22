@@ -90,21 +90,22 @@ class LLMAdapter:
         json_mode: bool = True,
         temperature: float = 0.65,
         max_tokens: int = 550,
+        groq_api_key_override: Optional[str] = None,
     ) -> str:
         provider = self.settings.llm_provider.lower()
         model = self._model_for_task(task)
-        if provider == "fallback" or self._key_invalid.get(provider):
+        if provider == "fallback" or (self._key_invalid.get(provider) and not groq_api_key_override):
             raise RuntimeError("Using deterministic fallback")
 
         timeout = httpx.Timeout(self.settings.llm_timeout_seconds)
         async with httpx.AsyncClient(timeout=timeout) as client:
             if provider in ("groq", "cerebras", "openai"):
                 if provider == "groq":
-                    if not self.settings.groq_api_key:
+                    api_key = groq_api_key_override or self.settings.groq_api_key
+                    if not api_key:
                         raise RuntimeError("Missing GROQ_API_KEY")
                     await self._wait_for_groq_rate_limit()
                     url = "https://api.groq.com/openai/v1/chat/completions"
-                    api_key = self.settings.groq_api_key
                 elif provider == "cerebras":
                     if not self.settings.cerebras_api_key:
                         raise RuntimeError("Missing CEREBRAS_API_KEY")
@@ -132,7 +133,8 @@ class LLMAdapter:
                     json=payload,
                 )
                 if resp.status_code == 401:
-                    self._key_invalid[provider] = True
+                    if not groq_api_key_override:
+                        self._key_invalid[provider] = True
                     raise RuntimeError(f"{provider} returned 401 Unauthorized")
                 if resp.status_code == 429:
                     retry_after = float(resp.headers.get("retry-after", "2.0"))
@@ -291,13 +293,14 @@ class LLMAdapter:
         system_prompt: str,
         messages: List[Dict[str, str]],
         on_token: Callable[[str], Awaitable[None]],
+        groq_api_key_override: Optional[str] = None,
     ) -> str:
         """True SSE token streaming for OpenAI-compatible providers (Groq, Cerebras, OpenAI/vLLM)."""
         model = self._model_for_task("dialogue")
         if provider == "groq":
             await self._wait_for_groq_rate_limit()
             url = "https://api.groq.com/openai/v1/chat/completions"
-            api_key = self.settings.groq_api_key
+            api_key = groq_api_key_override or self.settings.groq_api_key
         elif provider == "cerebras":
             url = "https://api.cerebras.ai/v1/chat/completions"
             api_key = self.settings.cerebras_api_key
@@ -327,7 +330,8 @@ class LLMAdapter:
                 json=payload,
             ) as resp:
                 if resp.status_code == 401:
-                    self._key_invalid[provider] = True
+                    if not groq_api_key_override:
+                        self._key_invalid[provider] = True
                     raise RuntimeError(f"{provider} returned 401")
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
@@ -355,16 +359,25 @@ class LLMAdapter:
         scandal_ids: List[str],
         legacy_ids: List[str],
         on_token: Optional[Callable[[str], Awaitable[None]]] = None,
+        groq_api_key_override: Optional[str] = None,
     ) -> LLMDialogueResponse:
         provider = self.settings.llm_provider.lower()
         t0 = time.perf_counter()
 
         if provider != "fallback":
             # True SSE streaming path for OpenAI-compatible providers when streaming callback is present
-            if on_token is not None and provider in ("groq", "cerebras", "openai") and not self._key_invalid.get(provider):
+            if (
+                on_token is not None
+                and provider in ("groq", "cerebras", "openai")
+                and (not self._key_invalid.get(provider) or groq_api_key_override)
+            ):
                 try:
                     dialogue_text = await self._stream_openai_dialogue(
-                        provider, system_prompt, messages, on_token
+                        provider,
+                        system_prompt,
+                        messages,
+                        on_token,
+                        groq_api_key_override=groq_api_key_override,
                     )
                     if dialogue_text:
                         # Lightweight structured signal evaluation
@@ -384,6 +397,7 @@ class LLMAdapter:
                                 json_mode=True,
                                 temperature=0.0,
                                 max_tokens=220,
+                                groq_api_key_override=groq_api_key_override,
                             )
                             eval_res = LLMDialogueResponse.model_validate(self._extract_json(raw_eval))
                             eval_res.dialogue = dialogue_text
@@ -409,6 +423,7 @@ class LLMAdapter:
                         json_mode=True,
                         temperature=0.6,
                         max_tokens=550,
+                        groq_api_key_override=groq_api_key_override,
                     )
                     parsed = self._extract_json(raw)
                     result = LLMDialogueResponse.model_validate(parsed)
@@ -482,10 +497,11 @@ class LLMAdapter:
         rubric: str,
         player_answer: str,
         prior_promises: List[str],
+        groq_api_key_override: Optional[str] = None,
     ) -> InterviewEvalResult:
         """Rigorous LLM rubric evaluation of a candidate's interview answer."""
         provider = self.settings.llm_provider.lower()
-        if provider != "fallback" and not self._key_invalid.get(provider):
+        if provider != "fallback" and (not self._key_invalid.get(provider) or groq_api_key_override):
             from app.npcs.profiles import NPC_DEFINITIONS
 
             defn = NPC_DEFINITIONS[npc_id]
@@ -519,6 +535,7 @@ class LLMAdapter:
                     json_mode=True,
                     temperature=0.0,
                     max_tokens=240,
+                    groq_api_key_override=groq_api_key_override,
                 )
                 return InterviewEvalResult.model_validate(self._extract_json(raw))
             except Exception:
@@ -584,6 +601,7 @@ class LLMAdapter:
         next_question_prompt: Optional[str],
         outcome: str,  # "continue" | "won_over" | "terminated_hostile" | "completed"
         on_token: Optional[Callable[[str], Awaitable[None]]] = None,
+        groq_api_key_override: Optional[str] = None,
     ) -> str:
         """Generate in-character reaction to the candidate's answer + transition to next question or verdict."""
         provider = self.settings.llm_provider.lower()
@@ -612,7 +630,7 @@ class LLMAdapter:
                 "NEVER use the modern word 'interview'."
             )
 
-        if provider != "fallback" and not self._key_invalid.get(provider):
+        if provider != "fallback" and (not self._key_invalid.get(provider) or groq_api_key_override):
             try:
                 if on_token is not None and provider in ("groq", "cerebras", "openai"):
                     text = await self._stream_openai_dialogue(
@@ -620,6 +638,7 @@ class LLMAdapter:
                         system_prompt + f"\n\nINTERVIEW DIRECTIVE:\n{directive}",
                         [{"role": "user", "content": player_answer}],
                         on_token,
+                        groq_api_key_override=groq_api_key_override,
                     )
                     if text:
                         return text
@@ -630,6 +649,7 @@ class LLMAdapter:
                     json_mode=False,
                     temperature=0.6,
                     max_tokens=650,
+                    groq_api_key_override=groq_api_key_override,
                 )
                 if raw.strip():
                     if on_token:

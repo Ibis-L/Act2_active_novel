@@ -140,7 +140,9 @@ async def create_match(
     ):
         raise HTTPException(status_code=429, detail="Too many match creation requests")
     match, player = await coordinator.create_match(
-        body.player_name, solo_ai_opponent=body.solo_ai_opponent
+        body.player_name,
+        solo_ai_opponent=body.solo_ai_opponent,
+        groq_api_key=body.groq_api_key,
     )
     return {
         "match_id": match.match_id,
@@ -161,7 +163,9 @@ async def join_match(
     if not await coordinator.store.check_ip_rate_limit(client_ip, scope="join", max_rpm=30):
         raise HTTPException(status_code=429, detail="Too many join requests")
     try:
-        match, player = await coordinator.join_match(body.room_code, body.player_name)
+        match, player = await coordinator.join_match(
+            body.room_code, body.player_name, groq_api_key=body.groq_api_key
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {

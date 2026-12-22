@@ -301,11 +301,13 @@ class WSIncomingMessage(BaseModel):
 class CreateMatchRequest(BaseModel):
     player_name: str = Field(min_length=2, max_length=32)
     solo_ai_opponent: bool = False
+    groq_api_key: Optional[str] = Field(default=None, max_length=200)
 
 
 class JoinMatchRequest(BaseModel):
     room_code: str = Field(min_length=6, max_length=6)
     player_name: str = Field(min_length=2, max_length=32)
+    groq_api_key: Optional[str] = Field(default=None, max_length=200)
 
 
 class DraftCardsRequest(BaseModel):

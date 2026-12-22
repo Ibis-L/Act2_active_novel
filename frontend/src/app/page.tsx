@@ -32,7 +32,36 @@ export default function HomePage() {
     setToken(auth.token);
     setSnapshot(auth.state);
     setMessagesByNpc({});
+    try {
+      sessionStorage.setItem(
+        "last_crown_session",
+        JSON.stringify({ match_id: auth.match_id, token: auth.token })
+      );
+    } catch {
+      // Ignore storage errors
+    }
   };
+
+  // Restore session seamlessly on browser refresh
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("last_crown_session");
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { match_id?: string; token?: string };
+      if (!saved.match_id || !saved.token) return;
+      api
+        .getMatch(saved.match_id, saved.token)
+        .then((snap) => {
+          setToken(saved.token!);
+          setSnapshot(snap);
+        })
+        .catch(() => {
+          sessionStorage.removeItem("last_crown_session");
+        });
+    } catch {
+      // Ignore corrupt sessionStorage
+    }
+  }, []);
 
   const seedNpcHistory = useCallback((npcId: NpcId, turns: ChatMessage[]) => {
     setMessagesByNpc((prev) => ({ ...prev, [npcId]: turns }));
@@ -232,6 +261,11 @@ export default function HomePage() {
       <CeremonyScreen
         snapshot={snapshot}
         onPlayAgain={() => {
+          try {
+            sessionStorage.removeItem("last_crown_session");
+          } catch {
+            // Ignore storage errors
+          }
           setSnapshot(null);
           setToken(null);
           setMessagesByNpc({});

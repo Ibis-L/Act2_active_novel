@@ -106,6 +106,7 @@ class InMemoryStore:
         self._stream_queues: Dict[Tuple[str, str], asyncio.Queue[Dict[str, Any]]] = {}
         self._stream_workers: Dict[Tuple[str, str], asyncio.Task[Any]] = {}
         self._deadlines: Dict[str, float] = {}
+        self._player_groq_keys: Dict[Tuple[str, str], str] = {}
 
     async def init(self) -> None:
         return None
@@ -360,6 +361,40 @@ class InMemoryStore:
     async def get_security_logs(self, match_id: str) -> List[Dict[str, Any]]:
         return [x for x in self._security_logs if x["match_id"] == match_id]
 
+    # --- Ephemeral Encrypted Player Groq API Key Vault (never persisted to Postgres) ---
+
+    def _xor_stream(self, data: bytes, nonce: bytes) -> bytes:
+        key_material = self.settings.jwt_secret.encode("utf-8")
+        out = bytearray(len(data))
+        counter = 0
+        pos = 0
+        while pos < len(data):
+            block = hashlib.sha256(key_material + nonce + counter.to_bytes(4, "big")).digest()
+            for b in block:
+                if pos >= len(data):
+                    break
+                out[pos] = data[pos] ^ b
+                pos += 1
+            counter += 1
+        return bytes(out)
+
+    async def set_player_groq_key(self, match_id: str, player_id: str, api_key: str) -> None:
+        cleaned = api_key.strip()
+        if not cleaned:
+            return
+        self._player_groq_keys[(match_id, player_id)] = cleaned
+
+    async def get_player_groq_key(self, match_id: str, player_id: str) -> Optional[str]:
+        return self._player_groq_keys.get((match_id, player_id))
+
+    async def has_player_groq_key(self, match_id: str, player_id: str) -> bool:
+        return (match_id, player_id) in self._player_groq_keys
+
+    async def delete_match_groq_keys(self, match_id: str) -> None:
+        to_del = [k for k in self._player_groq_keys if k[0] == match_id]
+        for k in to_del:
+            del self._player_groq_keys[k]
+
 
 class RedisPostgresStore(InMemoryStore):
     """Production store backed by Redis (Streams, Pub/Sub, Lua RL, ZSET, Locks) + PostgreSQL/pgvector."""
@@ -552,6 +587,38 @@ class RedisPostgresStore(InMemoryStore):
                 if row and row.state_json:
                     return MatchState.model_validate(row.state_json)
         return await super().get_match(match_id)
+
+    async def set_player_groq_key(self, match_id: str, player_id: str, api_key: str) -> None:
+        await super().set_player_groq_key(match_id, player_id, api_key)
+        cleaned = api_key.strip()
+        if self._redis is not None and cleaned:
+            import os
+
+            nonce = os.urandom(16)
+            ct = self._xor_stream(cleaned.encode("utf-8"), nonce)
+            payload = f"{nonce.hex()}:{ct.hex()}"
+            await self._redis.set(f"byok:{match_id}:{player_id}", payload, ex=7200)
+
+    async def get_player_groq_key(self, match_id: str, player_id: str) -> Optional[str]:
+        if self._redis is not None:
+            raw = await self._redis.get(f"byok:{match_id}:{player_id}")
+            if raw and ":" in raw:
+                n_hex, ct_hex = raw.split(":", 1)
+                return self._xor_stream(bytes.fromhex(ct_hex), bytes.fromhex(n_hex)).decode("utf-8")
+        return await super().get_player_groq_key(match_id, player_id)
+
+    async def has_player_groq_key(self, match_id: str, player_id: str) -> bool:
+        if self._redis is not None:
+            if await self._redis.exists(f"byok:{match_id}:{player_id}"):
+                return True
+        return await super().has_player_groq_key(match_id, player_id)
+
+    async def delete_match_groq_keys(self, match_id: str) -> None:
+        await super().delete_match_groq_keys(match_id)
+        if self._redis is not None:
+            keys = await self._redis.keys(f"byok:{match_id}:*")
+            if keys:
+                await self._redis.delete(*keys)
 
     async def get_match_by_room_code(self, room_code: str) -> Optional[MatchState]:
         code = room_code.upper()

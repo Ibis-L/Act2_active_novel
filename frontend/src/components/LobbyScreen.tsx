@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Crown, Shield, Swords, Users } from "lucide-react";
+import { Crown, KeyRound, Shield, Swords, Users } from "lucide-react";
 import { api, AuthMatchResponse } from "@/lib/api";
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
 export default function LobbyScreen({ onJoined }: Props) {
   const [name, setName] = useState("Prince Damian");
   const [roomCode, setRoomCode] = useState("");
+  const [groqKey, setGroqKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,7 +21,7 @@ export default function LobbyScreen({ onJoined }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.createMatch(name.trim(), soloAi);
+      const res = await api.createMatch(name.trim(), soloAi, groqKey.trim() || undefined);
       onJoined(res);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to create match");
@@ -35,7 +36,11 @@ export default function LobbyScreen({ onJoined }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.joinMatch(roomCode.trim().toUpperCase(), name.trim());
+      const res = await api.joinMatch(
+        roomCode.trim().toUpperCase(),
+        name.trim(),
+        groqKey.trim() || undefined
+      );
       onJoined(res);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to join match");
@@ -65,7 +70,7 @@ export default function LobbyScreen({ onJoined }: Props) {
           </p>
         </div>
 
-        <div className="mb-6">
+        <div className="mb-4">
           <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gold">
             Your Royal Name
           </label>
@@ -77,6 +82,26 @@ export default function LobbyScreen({ onJoined }: Props) {
             placeholder="Prince Damian"
             className="w-full rounded-lg border border-gold/30 bg-black/40 px-4 py-2.5 text-parchment outline-none focus:border-gold"
           />
+        </div>
+
+        <div className="mb-6 rounded-xl border border-gold/20 bg-black/30 p-3.5">
+          <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gold">
+            <KeyRound className="h-3.5 w-3.5" />
+            Optional: Your Groq API Key (Better Speed &amp; Dedicated Quota)
+          </label>
+          <input
+            type="password"
+            autoComplete="off"
+            value={groqKey}
+            onChange={(e) => setGroqKey(e.target.value)}
+            placeholder="gsk_... (leave blank to use host's default key)"
+            className="w-full rounded-lg border border-gold/25 bg-black/45 px-3.5 py-2 font-mono text-xs text-parchment outline-none focus:border-gold"
+          />
+          <p className="mt-1.5 text-[11px] leading-relaxed text-parchment/60">
+            Providing your own key keeps AI responses fast and avoids shared rate limits. It is
+            encrypted in memory, used <strong>only</strong> for your turns, never shared with your
+            rival, and <strong>automatically deleted</strong> when the match ends.
+          </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

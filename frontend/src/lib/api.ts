@@ -42,21 +42,23 @@ export interface AuthMatchResponse {
 }
 
 export const api = {
-  createMatch: (playerName: string, soloAiOpponent: boolean) =>
+  createMatch: (playerName: string, soloAiOpponent: boolean, groqApiKey?: string) =>
     req<AuthMatchResponse>("/api/matches", {
       method: "POST",
       body: JSON.stringify({
         player_name: playerName,
         solo_ai_opponent: soloAiOpponent,
+        ...(groqApiKey?.trim() ? { groq_api_key: groqApiKey.trim() } : {}),
       }),
     }),
 
-  joinMatch: (roomCode: string, playerName: string) =>
+  joinMatch: (roomCode: string, playerName: string, groqApiKey?: string) =>
     req<AuthMatchResponse>("/api/matches/join", {
       method: "POST",
       body: JSON.stringify({
         room_code: roomCode.toUpperCase(),
         player_name: playerName,
+        ...(groqApiKey?.trim() ? { groq_api_key: groqApiKey.trim() } : {}),
       }),
     }),
 
