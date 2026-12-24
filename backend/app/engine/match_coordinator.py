@@ -445,25 +445,45 @@ class MatchCoordinator:
     async def move_player(
         self, match_id: str, player_id: str, location: LocationId
     ) -> MatchState:
-        async with self.store.match_lock(match_id):
-            match = await self.store.get_match(match_id)
-            if not match or player_id not in match.players:
-                raise ValueError("Invalid match or player")
-            if match.phase != MatchPhase.ACTIVE:
-                raise ValueError("Navigation is only allowed during active court session")
+        match = await self.store.get_match(match_id)
+        if not match or player_id not in match.players:
+            raise ValueError("Invalid match or player")
+        if match.phase != MatchPhase.ACTIVE:
+            raise ValueError("Navigation is only allowed during active court session")
 
-            mover = match.players[player_id]
-            from_loc = mover.current_location
-            mover.current_location = location
-            mover.pos_x = 480.0
-            mover.pos_y = 400.0
-            if random.random() < 0.35:
-                match.rowan_location = random.choice(
-                    [LocationId.THRONE_ROOM, LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
-                )
-            await self.store.save_match(match)
+        mover = match.players[player_id]
+        from_loc = mover.current_location
+        mover.current_location = location
+        mover.pos_x = 480.0
+        mover.pos_y = 400.0
+        if random.random() < 0.35:
+            match.rowan_location = random.choice(
+                [LocationId.THRONE_ROOM, LocationId.WAR_COUNCIL, LocationId.ROYAL_ARCHIVES, LocationId.ROYAL_GARDENS]
+            )
+        await self.store.save_match(match)
 
         if not mover.is_ai_opponent:
+            npcs_here = [
+                {
+                    "id": nid.value,
+                    "name": NPC_DEFINITIONS[nid].name,
+                    "title": NPC_DEFINITIONS[nid].title,
+                    "opening_line": NPC_DEFINITIONS[nid].opening_line,
+                    "personality": NPC_DEFINITIONS[nid].personality,
+                }
+                for nid in LOCATION_NPCS.get(location, [])
+            ]
+            if match.rowan_location == location:
+                rowan = NPC_DEFINITIONS[NpcId.ROWAN]
+                npcs_here.append(
+                    {
+                        "id": rowan.id.value,
+                        "name": rowan.name,
+                        "title": rowan.title,
+                        "opening_line": rowan.opening_line,
+                        "personality": rowan.personality,
+                    }
+                )
             await self._emit_to_player(
                 match,
                 player_id,
@@ -471,6 +491,7 @@ class MatchCoordinator:
                 {
                     "location": location.value,
                     "npcs_present": [n.value for n in LOCATION_NPCS[location]],
+                    "npcs_here": npcs_here,
                     "rowan_present": match.rowan_location == location,
                 },
             )

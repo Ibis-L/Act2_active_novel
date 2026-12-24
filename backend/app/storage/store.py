@@ -565,8 +565,10 @@ class RedisPostgresStore(InMemoryStore):
     async def save_match(self, match: MatchState) -> None:
         await super().save_match(match)
         if self._redis is not None:
-            await self._redis.set(f"match:{match.match_id}", match.model_dump_json(), ex=7200)
-            await self._redis.set(f"room:{match.room_code.upper()}", match.match_id, ex=7200)
+            async with self._redis.pipeline(transaction=False) as pipe:
+                pipe.set(f"match:{match.match_id}", match.model_dump_json(), ex=7200)
+                pipe.set(f"room:{match.room_code.upper()}", match.match_id, ex=7200)
+                await pipe.execute()
         if self._pg_session_factory is not None:
             if match.finalised:
                 await self._persist_match_pg(match)
@@ -840,27 +842,29 @@ class RedisPostgresStore(InMemoryStore):
         event: Dict[str, Any],
         worker_handler: Callable[[Dict[str, Any]], Any],
     ) -> None:
-        # Log event to durable Redis Stream without polling xreadgroup(block=2000)
+        # Log event to durable Redis Stream asynchronously so it never blocks dispatch
         if self._redis is not None:
-            try:
-                stream_key = f"stream:match:{match_id}:npc:{npc_id.value}"
-                await self._redis.xadd(stream_key, {"payload": json.dumps(event)}, maxlen=500)
-            except Exception as exc:
-                logger.warning("Redis xadd failed: %s", exc)
+            stream_key = f"stream:match:{match_id}:npc:{npc_id.value}"
+            self._spawn_bg(self._redis.xadd(stream_key, {"payload": json.dumps(event)}, maxlen=500))
         await super().enqueue_npc_event(match_id, npc_id, event, worker_handler)
 
     async def publish_player_event(
         self, match_id: str, player_id: str, envelope: WSEventEnvelope
     ) -> None:
         await super().publish_player_event(match_id, player_id, envelope)
+        # Ephemeral streaming tokens & walk coords go straight to local WS (0 Redis RTT!)
+        if envelope.type in ("npc_token", "rival_presence"):
+            return
         if self._redis is not None:
             channel = f"pubsub:{match_id}:{player_id}"
             replay_key = f"replay:{match_id}:{player_id}"
             raw = envelope.model_dump_json()
-            await self._redis.rpush(replay_key, raw)
-            await self._redis.ltrim(replay_key, -500, -1)
-            await self._redis.expire(replay_key, 7200)
-            await self._redis.publish(channel, raw)
+            async with self._redis.pipeline(transaction=False) as pipe:
+                pipe.rpush(replay_key, raw)
+                pipe.ltrim(replay_key, -500, -1)
+                pipe.expire(replay_key, 7200)
+                pipe.publish(channel, raw)
+                await pipe.execute()
 
     async def get_missed_events(
         self, match_id: str, player_id: str, last_event_id: Optional[str]
@@ -878,6 +882,12 @@ class RedisPostgresStore(InMemoryStore):
     async def add_memory_fact(self, fact: MemoryFact) -> None:
         await super().add_memory_fact(fact)
         if self._pg_session_factory is not None:
+            self._spawn_bg(self._persist_memory_fact_pg(fact))
+
+    async def _persist_memory_fact_pg(self, fact: MemoryFact) -> None:
+        if self._pg_session_factory is None:
+            return
+        try:
             from app.storage.db_models import MemoryFactRecord
 
             async with self._pg_session_factory() as session:
@@ -894,6 +904,8 @@ class RedisPostgresStore(InMemoryStore):
                 )
                 session.add(rec)
                 await session.commit()
+        except Exception as exc:
+            logger.warning("Background PG add_memory_fact failed: %s", exc)
 
     async def query_memory_facts(
         self,
@@ -904,6 +916,12 @@ class RedisPostgresStore(InMemoryStore):
         top_k: int = 5,
         query_embedding: Optional[List[float]] = None,
     ) -> List[MemoryFact]:
+        # Hot-path: check in-memory facts first (0.05ms) and only query remote PG after a restart
+        local_hits = await super().query_memory_facts(
+            match_id, npc_id, candidate_id, query_text, top_k, query_embedding=query_embedding
+        )
+        if local_hits:
+            return local_hits
         if self._pg_session_factory is not None:
             try:
                 from sqlalchemy import or_, select

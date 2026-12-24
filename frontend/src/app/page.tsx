@@ -107,7 +107,19 @@ export default function HomePage() {
         } else if (msg.type === "match_phase_changed" || msg.type === "match_started") {
           api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "location_changed") {
-          api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
+          const { location, npcs_here } = msg.payload as {
+            location: PlayerSafeSnapshot["player"]["current_location"];
+            npcs_here?: PlayerSafeSnapshot["npcs_here"];
+          };
+          setSnapshot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  player: { ...prev.player, current_location: location },
+                  npcs_here: npcs_here ?? prev.npcs_here,
+                }
+              : prev
+          );
         } else if (msg.type === "rival_presence") {
           const rp = msg.payload as {
             display_name: string;

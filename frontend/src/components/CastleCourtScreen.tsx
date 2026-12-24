@@ -50,6 +50,64 @@ const ROOM_TITLES: Record<LocationId, string> = {
   royal_gardens: "The Royal Gardens",
 };
 
+const OPTIMISTIC_ROOM_NPCS: Record<LocationId, NPCPresent[]> = {
+  throne_room: [],
+  war_council: [
+    {
+      id: "aldric",
+      name: "Lord Aldric Veyne",
+      title: "Grand Chancellor",
+      opening_line:
+        "The War Council is no place for flattering slogans, Your Highness. How will you govern Eldoria when the applause fades?",
+      personality: ["Calculating", "Intelligent", "Formal", "Observant", "Patient"],
+    },
+    {
+      id: "darius",
+      name: "General Darius Blackthorn",
+      title: "Lord Commander",
+      opening_line:
+        "Stand straight, Highness. If you want my vote in the War Council, prove you have the spine to command.",
+      personality: ["Aggressive", "Disciplined", "Straightforward", "Courageous", "Proud"],
+    },
+  ],
+  royal_archives: [
+    {
+      id: "cassian",
+      name: "Lord Cassian Goldmere",
+      title: "Royal Treasurer",
+      opening_line:
+        "Welcome to the Archives, Your Highness. Every grand promise costs silver—let us see if your arithmetic survives contact with reality.",
+      personality: ["Practical", "Calculating", "Financially intelligent", "Sarcastic", "Cautious"],
+    },
+    {
+      id: "isolde",
+      name: "Lady Isolde Ravenshade",
+      title: "Royal Diplomat",
+      opening_line:
+        "A pleasant evening in the Archives, Your Highness. Tell me—when a rival court tests your pride, do you answer with steel or statecraft?",
+      personality: ["Charming", "Sophisticated", "Diplomatic", "Empathetic", "Observant"],
+    },
+  ],
+  royal_gardens: [
+    {
+      id: "seraphina",
+      name: "Lady Seraphina Nocturne",
+      title: "Royal Spymaster",
+      opening_line:
+        "The Gardens have many ears, Your Highness. Let us see whether you notice the thorns before you reach for the rose.",
+      personality: ["Mysterious", "Witty", "Observant", "Manipulative", "Psychologically intelligent"],
+    },
+    {
+      id: "elowen",
+      name: "High Priestess Elowen",
+      title: "Moral Authority",
+      opening_line:
+        "Peace be with you in the Gardens, Your Highness. The crown shines brightly, yet it is the villages in the dark that feel its weight.",
+      personality: ["Wise", "Compassionate", "Patient", "Principled", "Observant"],
+    },
+  ],
+};
+
 export default function CastleCourtScreen({
   snapshot,
   token,
@@ -147,13 +205,19 @@ export default function CastleCourtScreen({
     async (loc: LocationId) => {
       if (loc === snapshot.player.current_location) return;
       soundEngine.playDoorTransition();
+      // Optimistically switch chamber immediately so door transitions feel instant
+      onUpdated({
+        ...snapshot,
+        player: { ...snapshot.player, current_location: loc },
+        npcs_here: OPTIMISTIC_ROOM_NPCS[loc] || [],
+      });
       const sent = onSendWsMessage({ type: "move_location", location: loc });
       if (!sent) {
         const updated = await api.moveLocation(snapshot.match_id, token, loc);
         onUpdated(updated);
       }
     },
-    [snapshot.player.current_location, snapshot.match_id, token, onSendWsMessage, onUpdated]
+    [snapshot, token, onSendWsMessage, onUpdated]
   );
 
   const handleSelectNpc = useCallback((id: NpcId) => {
