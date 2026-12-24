@@ -432,7 +432,9 @@ class RedisPostgresStore(InMemoryStore):
 
     async def init(self) -> None:
         try:
-            import redis.asyncio as aioredis
+            import importlib
+
+            aioredis = importlib.import_module("redis.asyncio")
 
             self._redis = aioredis.from_url(self.settings.redis_url, decode_responses=True)
             await self._redis.ping()

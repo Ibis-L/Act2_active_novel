@@ -174,16 +174,6 @@ export default function CastleCourtScreen({
               text: t.text,
             }))
           );
-        } else if (npcMeta) {
-          onSeedNpcHistory(selectedNpcId, [
-            {
-              id: `open_${selectedNpcId}`,
-              role: "npc",
-              npc_id: selectedNpcId,
-              npc_name: npcMeta.name,
-              text: npcMeta.opening_line,
-            },
-          ]);
         }
       })
       .catch(() => {});
@@ -391,16 +381,26 @@ export default function CastleCourtScreen({
             exit={{ opacity: 0, x: 40 }}
             className="royal-panel fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-md flex-col rounded-2xl p-4 backdrop-blur-md"
           >
-            <div className="flex items-center justify-between border-b border-gold/25 pb-3">
-              <div className="flex items-center gap-3">
+            <div className="flex items-start justify-between gap-2 border-b border-gold/25 pb-3">
+              <div className="flex items-start gap-3">
                 <NpcPortrait npcId={selectedNpc.id} size={48} />
                 <div>
                   <h3 className="font-serif text-base font-bold text-gold-bright">
                     {selectedNpc.name}
                   </h3>
-                  <div className="text-[11px] text-parchment/70">
-                    {selectedNpc.title} • {selectedNpc.personality.slice(0, 3).join(", ")}
+                  <div className="text-[11px] text-parchment/75">
+                    {selectedNpc.title} · {selectedNpc.personality.slice(0, 3).join(", ")}
                   </div>
+                  <p className="mt-1 text-[11px] italic leading-snug text-parchment/65">
+                    {({
+                      aldric: "Values long-term stability, administrative discipline, and practical statecraft.",
+                      darius: "Demands martial honour, decisive command, and accountability under pressure.",
+                      cassian: "Scrutinises royal finances, trade exposure, and whether promises balance the ledger.",
+                      isolde: "Measures diplomatic poise, restraint, and fitness to hold foreign alliances.",
+                      seraphina: "Trades in secrets and tests whether you notice misdirection before speaking.",
+                      elowen: "Weighs moral integrity, humility, and genuine care for ordinary citizens.",
+                    } as Record<string, string>)[selectedNpc.id] || selectedNpc.personality.join(", ")}
+                  </p>
                   {(() => {
                     const meta = interviewByNpc[selectedNpc.id];
                     const st = meta?.status || "pre_interview";
@@ -425,7 +425,7 @@ export default function CastleCourtScreen({
                             ? "border-red-400/60 bg-red-950/50 text-red-200"
                             : "border-gold/30 bg-black/40 text-parchment/75";
                     return (
-                      <span className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>
+                      <span className={`mt-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>
                         {label}
                       </span>
                     );
@@ -441,6 +441,13 @@ export default function CastleCourtScreen({
             </div>
 
             <div className="my-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {currentChat.length === 0 && (
+                <div className="flex h-full items-center justify-center px-4 text-center">
+                  <p className="text-xs italic text-parchment/55">
+                    Address {selectedNpc.name} to open your audience.
+                  </p>
+                </div>
+              )}
               {currentChat.map((m) => (
                 <div
                   key={m.id}
