@@ -313,7 +313,7 @@ export default function PixelBackdrop({ scene }: Props) {
         }
         ctx.fillRect(214, 214, 28, 1);
 
-        // === 5. Shimmering Moat & Rippling Reflections ===
+        // === 5. Shimmering Moat, Floating Lanterns & Rippling Reflections ===
         const moatGrad = ctx.createLinearGradient(0, 244, 0, 286);
         moatGrad.addColorStop(0, "#080e1c");
         moatGrad.addColorStop(1, "#0f1a30");
@@ -326,6 +326,17 @@ export default function PixelBackdrop({ scene }: Props) {
           ctx.fillRect(212 + wave, ry, 32, 1);
           ctx.fillStyle = "rgba(254, 243, 199, 0.18)";
           ctx.fillRect(142 + wave, ry, 20, 1);
+        }
+
+        // Drifting golden water lanterns on the moat
+        for (const lx of [78, 134, 330, 428]) {
+          const bob = Math.round(Math.sin(tick * 0.07 + lx) * 1);
+          ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+          ctx.beginPath();
+          ctx.arc(lx, 265 + bob, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#fde047";
+          ctx.fillRect(lx - 1, 263 + bob, 3, 3);
         }
 
         // === 6. Foreground Stone Causeway, Parapet, Trees & Sentinels ===

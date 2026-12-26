@@ -326,7 +326,8 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-6">
       <PixelBackdrop scene="war_table" />
-      <div className="royal-panel relative w-full max-w-6xl rounded-md p-6 backdrop-blur-[2px] sm:p-8">
+      <div className="pointer-events-none fixed inset-0 -z-10 bg-black/45" />
+      <div className="royal-panel relative w-full max-w-6xl rounded-sm p-6 shadow-[0_24px_70px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-8">
         <div className="pointer-events-none absolute inset-2 border border-gold/25" />
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gold/25 pb-4">
           <div>

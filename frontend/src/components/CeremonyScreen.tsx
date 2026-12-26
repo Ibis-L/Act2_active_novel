@@ -86,10 +86,11 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
   return (
     <div className="relative flex min-h-screen items-center justify-center p-4 sm:p-6">
       <PixelBackdrop scene="throne_hall" />
+      <div className="pointer-events-none fixed inset-0 -z-10 bg-black/50" />
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="parchment-scroll relative w-full max-w-5xl rounded-md p-6 backdrop-blur-[2px] sm:p-8"
+        className="parchment-scroll relative w-full max-w-5xl rounded-sm p-6 shadow-[0_24px_70px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-8"
       >
         <div className="pointer-events-none absolute inset-2 border border-gold/25" />
 
