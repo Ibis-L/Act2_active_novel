@@ -713,13 +713,8 @@ class LLMAdapter:
 
     @staticmethod
     async def _stream_text(text: str, on_token: Callable[[str], Awaitable[None]]) -> None:
-        words = text.split(" ")
-        for idx in range(0, len(words), 6):
-            chunk = " ".join(words[idx : idx + 6])
-            if idx > 0:
-                chunk = " " + chunk
-            await on_token(chunk)
-            await asyncio.sleep(0)
+        if text:
+            await on_token(text)
 
     @staticmethod
     def _smart_fallback_dialogue(

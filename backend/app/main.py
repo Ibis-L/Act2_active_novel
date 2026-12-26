@@ -74,7 +74,7 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health(request: Request) -> dict[str, object]:
         store_health = await request.app.state.store.health_check()
-        return {"status": "ok", "service": "the-last-crown", **store_health}
+        return {"status": "ok", "service": "the-last-crown", "build": "2026-12-26-fast", **store_health}
 
     @app.get("/metrics")
     async def metrics(request: Request) -> Response:
