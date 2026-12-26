@@ -2,6 +2,11 @@
 
 [![The Last Crown CI](https://github.com/Ibis-L/Act2_active_novel/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibis-L/Act2_active_novel/actions/workflows/ci.yml)
 
+**Live Demo:** https://the-last-crown-frontend.vercel.app/  
+**Backend API Health:** https://the-last-crown-api.onrender.com/health
+
+> *Note: Hosted on free-tier cloud infrastructure (Vercel + Render + Neon + Upstash). If the backend has been idle, the first request may take ~30–50 seconds to wake up.*
+
 A server-authoritative, real-time multiplayer AI-powered medieval political negotiation game set in the kingdom of **Eldoria**. Two rival princes compete over 15 minutes to win the votes of six court nobles—each with isolated memories, moral compasses, political influence weights, and a secret seventh tie-breaker.
 
 ---
@@ -26,10 +31,13 @@ flowchart TD
 ---
 
 ## Key Features
+- **Solo vs. AI Rival & 2-Player Multiplayer:** Play solo against an adaptive AI prince or share a 6-character room code for a real-time 2-player match on the same device, across devices, or over the internet.
 - **3D Deck-of-Cards Drafting & Ambition-Risk Scandals:** Sequential 2-round card deal with weighted historical scandals and rare combination scandals (`Public Hypocrisy`, `Double-Crossing Reputation`, `Questionable Victory`).
 - **Full-Screen 2D Grand Palace & Door Navigation:** Walk with `WASD`/Arrows, click, or mobile touch D-pad across the **Throne Room**, **War Council**, **Royal Archives**, and **Royal Gardens**, with live rival presence as they pass through chambers.
 - **2-Stage Court Audience & Rubric Evaluator:** Brief small talk transitions into a hidden ~3-minute domain/trait/scandal-unlocked inquiry evaluated by an impartial LLM rubric. Score `< -5` triggers hostile dismissal; `>= +10` locks the noble's vote against your rival.
 - **Deterministic Influence Network & 3–3 Tie-Break:** Exact influence weights (`0.7` superior / `0.3` mutual) and **Sir Rowan's** independent respect tie-breaker, revealed in a multi-stage animated Throne Room Voting Ceremony.
+- **Optional BYOK Groq API Key & Auto-Cleanup:** Each player may optionally supply their own Groq API key at match start for dedicated throughput in 2-player matches; keys are Fernet-encrypted in transit/storage and purged automatically along with ephemeral session data when the match ends.
+- **Prompt-Injection Guardrails & Strict Isolation:** Dual-layer guardrail screening, first-frame WebSocket JWT authentication, and per-`(match_id, npc_id, player_id)` memory isolation prevent opponent data leaks and LLM manipulation.
 
 ---
 
@@ -63,22 +71,74 @@ BASE_URL=http://localhost k6 run load_tests/k6_match_load.js
 
 ---
 
-## Quickstart (Local Development)
+## Quickstart
 
-### 1. Backend
-```bash
-cd backend
-pip install -r requirements.txt
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+### Option A: Local Development
 
-### 2. Frontend
+1. **Configure Environment**
+   Copy `.env.example` to `.env` and set `GROQ_API_KEY` (and `JWT_SECRET` for production).
+
+2. **Backend**
+   ```bash
+   cd backend
+   pip install -r requirements.txt
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+
+3. **Frontend**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Open `http://localhost:3000`.
+
+### Option B: Full Distributed Stack (Docker Compose)
 ```bash
-cd frontend
-npm install
-npm run dev
+docker compose up --build -d
 ```
-Open `http://localhost:3000`.
+Runs **Nginx**, **FastAPI**, **Next.js**, **Redis**, **PostgreSQL (`pgvector`)**, **Prometheus**, and **Grafana**.
+
+---
+
+## Testing & Quality Checks
+
+- **Backend Unit, Guardrail, AI Eval & Lifecycle Tests:**
+  ```bash
+  python -m pytest backend/tests -v
+  ```
+- **Frontend Lint & Production Build:**
+  ```bash
+  cd frontend
+  npm run lint
+  npm run build
+  ```
+- **Playwright End-to-End Tests:**
+  ```bash
+  cd frontend
+  npx playwright test
+  ```
+
+---
+
+## Project Structure
+
+```text
+├── backend/
+│   ├── app/                # FastAPI gateway, deterministic engine, LLM adapter, Redis/PG store
+│   ├── alembic/            # Database migrations
+│   ├── tests/              # Unit, adversarial guardrail, AI eval & recovery tests
+│   └── Dockerfile
+├── frontend/
+│   ├── src/                # Next.js 16 App Router, 2D Palace Canvas, 3D card draft, voting ceremony
+│   ├── e2e/                # Playwright end-to-end tests
+│   └── Dockerfile
+├── load_tests/             # k6 distributed load test & local ASGI benchmark
+├── monitoring/             # Prometheus & Grafana configuration
+├── nginx/                  # Reverse proxy & WebSocket routing config
+├── .github/workflows/      # GitHub Actions CI pipeline
+└── docker-compose.yml
+```
 
 ---
 
