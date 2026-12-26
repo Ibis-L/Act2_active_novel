@@ -337,7 +337,7 @@ class LLMAdapter:
             "model": model,
             "messages": [{"role": "system", "content": stream_sys}, *messages],
             "temperature": 0.65,
-            "max_tokens": 650,
+            "max_tokens": 300,
             "stream": True,
         }
         full_text: List[str] = []
@@ -668,7 +668,7 @@ class LLMAdapter:
                     task="dialogue",
                     json_mode=False,
                     temperature=0.6,
-                    max_tokens=650,
+                    max_tokens=260,
                     groq_api_key_override=groq_api_key_override,
                 )
                 if raw.strip():

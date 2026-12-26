@@ -682,7 +682,8 @@ class MatchCoordinator:
         # Step 5: Context Assembly (outside any lock!)
         player_groq_key = await self.store.get_player_groq_key(match_id, player_id)
         remaining = self.remaining_seconds(match)
-        q_emb = await self.llm.embed_text(text)
+        has_facts = any(f.match_id == match_id for f in getattr(self.store, "_memory_facts", ()))
+        q_emb = await self.llm.embed_text(text) if has_facts else None
         system_prompt, messages = await assemble_npc_context(
             self.store,
             match_id,

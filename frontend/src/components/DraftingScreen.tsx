@@ -22,6 +22,7 @@ import {
   Swords,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import PixelBackdrop from "@/components/PixelBackdrop";
 import { LegacyCard, PlayerSafeSnapshot } from "@/types/game";
 
 interface Props {
@@ -323,29 +324,51 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_#2b1622_0%,_#120b12_55%,_#09060a_100%)] p-4 sm:p-6">
-      <div className="pointer-events-none absolute left-8 top-12 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
-      <div className="pointer-events-none absolute right-8 top-12 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
-      <div className="relative w-full max-w-6xl rounded-3xl border-2 border-gold/45 bg-[linear-gradient(180deg,rgba(36,22,28,0.96),rgba(15,10,16,0.98))] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.85)] sm:p-8">
-        <div className="pointer-events-none absolute inset-3 rounded-2xl border border-gold/15" />
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gold/20 pb-4">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-6">
+      <PixelBackdrop scene="war_table" />
+      <div className="royal-panel relative w-full max-w-6xl rounded-md p-6 backdrop-blur-[2px] sm:p-8">
+        <div className="pointer-events-none absolute inset-2 border border-gold/25" />
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gold/25 pb-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gold">
-              <span>Room {snapshot.room_code}</span>
+            <div className="flex items-center gap-2 font-serif text-[11px] font-bold uppercase tracking-widest text-gold">
+              <span>Seal {snapshot.room_code}</span>
               <span>•</span>
-              <span className="rounded bg-gold/20 px-2 py-0.5 text-gold-bright">
+              <span className="rounded-sm bg-gold/20 px-2 py-0.5 text-gold-bright">
                 Deal {round} of 2
               </span>
             </div>
             <h2 className="mt-1 font-serif text-2xl font-bold text-gold-bright sm:text-3xl">
               {round === 1 ? "Round I — Draw Your Early Deeds" : "Round II — Claim Your Defining Triumphs"}
             </h2>
-            <p className="mt-1 text-xs text-parchment/75">
-              Choose 5 cards across both deals. Greater glory carries greater Scandal Risk.
+            <p className="mt-1 text-sm italic text-parchment/80">
+              Choose 5 deeds across both deals. Switch freely between Deal I and Deal II before sealing.
             </p>
           </div>
 
-          <div className="flex items-center gap-4 rounded-xl border border-gold/35 bg-black/55 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Top Deal I / Deal II Switcher */}
+            <div className="flex rounded-sm border border-gold/45 bg-black/55 p-1">
+              <button
+                type="button"
+                onClick={() => setRound(1)}
+                className={`rounded-sm px-3 py-1 font-serif text-xs font-bold transition ${
+                  round === 1 ? "bg-gold text-obsidian" : "text-parchment/75 hover:text-gold-bright"
+                }`}
+              >
+                Deal I
+              </button>
+              <button
+                type="button"
+                onClick={() => setRound(2)}
+                className={`rounded-sm px-3 py-1 font-serif text-xs font-bold transition ${
+                  round === 2 ? "bg-gold text-obsidian" : "text-parchment/75 hover:text-gold-bright"
+                }`}
+              >
+                Deal II
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4 rounded-sm border border-gold/35 bg-black/55 px-4 py-2">
             <div>
               <div className="text-[10px] uppercase text-parchment/60">Hand</div>
               <div className="font-mono text-lg font-bold text-gold-bright">
@@ -359,6 +382,7 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
               </div>
               <div className="font-mono text-lg font-bold text-amber-300">{avgRisk}</div>
             </div>
+          </div>
           </div>
         </div>
 

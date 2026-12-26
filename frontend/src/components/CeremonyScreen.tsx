@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Crown, FastForward, RotateCcw, Shield } from "lucide-react";
 import NpcPortrait from "@/components/NpcPortrait";
+import PixelBackdrop from "@/components/PixelBackdrop";
 import { soundEngine } from "@/lib/sound";
 import { PlayerSafeSnapshot } from "@/types/game";
 
@@ -83,20 +84,23 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,_#261422_0%,_#0b080e_75%)] p-4 sm:p-6">
+    <div className="relative flex min-h-screen items-center justify-center p-4 sm:p-6">
+      <PixelBackdrop scene="throne_hall" />
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="royal-panel w-full max-w-5xl rounded-2xl p-6 sm:p-8"
+        className="parchment-scroll relative w-full max-w-5xl rounded-md p-6 backdrop-blur-[2px] sm:p-8"
       >
+        <div className="pointer-events-none absolute inset-2 border border-gold/25" />
+
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gold/25 pb-4">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-gold/30 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-gold/60 bg-gold/15 text-gold-bright">
+            <div className="flex h-12 w-12 items-center justify-center rounded-sm border-2 border-gold/75 bg-crimson/70 text-gold-bright">
               <Crown className="h-6 w-6" />
             </div>
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-widest text-gold">
+              <div className="font-serif text-[10px] font-bold uppercase tracking-widest text-gold">
                 The King&apos;s Throne Room • Succession Ceremony
               </div>
               <h2 className="font-serif text-2xl font-bold text-gold-bright">
@@ -116,7 +120,7 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
           {stage !== "verdict" && (
             <button
               onClick={handleSkip}
-              className="flex items-center gap-1.5 rounded-lg border border-gold/35 bg-black/45 px-3 py-1.5 text-xs text-parchment/80 hover:border-gold hover:text-white"
+              className="flex items-center gap-1.5 rounded-sm border border-gold/40 bg-black/45 px-3 py-1.5 font-serif text-xs text-parchment/85 hover:border-gold hover:text-white"
             >
               <FastForward className="h-3.5 w-3.5 text-gold" />
               Skip to Verdict
@@ -125,7 +129,7 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
         </div>
 
         {/* Gathering Strip: All 6 Nobles + Sir Rowan */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-gold/20 bg-black/40 p-4">
+        <div className="relative z-10 mt-5 flex flex-wrap items-center justify-center gap-3 border-b border-gold/25 pb-5">
           {result.npc_votes.map((v, idx) => {
             const hasVoted = idx < revealedCount;
             const isActive = stage === "voting" && idx === revealedCount;
@@ -179,20 +183,20 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
         </div>
 
         {/* Live Vote Tally Bar */}
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-gold/25 bg-black/45 px-5 py-3">
+        <div className="relative z-10 mt-4 flex items-center justify-between border-b border-gold/25 pb-4">
           <div>
-            <div className="text-[10px] uppercase tracking-wider text-gold">Your Votes</div>
+            <div className="font-serif text-[10px] uppercase tracking-wider text-gold">Your Votes</div>
             <div className="font-mono text-2xl font-bold text-gold-bright">{myRevealedVotes}</div>
           </div>
           <div className="text-center">
-            <div className="text-[10px] uppercase tracking-widest text-parchment/60">
+            <div className="font-serif text-[10px] uppercase tracking-widest text-parchment/70">
               {stage === "verdict" ? `Final Tally (${result.ending_tier})` : "Court Tally"}
             </div>
             <div className="mt-1 flex gap-1.5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <span
                   key={i}
-                  className={`h-2.5 w-6 rounded-full transition-colors ${
+                  className={`h-2.5 w-6 rounded-sm transition-colors ${
                     i < myRevealedVotes
                       ? "bg-gold-bright"
                       : i >= 6 - rivalRevealedVotes
@@ -204,16 +208,16 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-sky-300">
+            <div className="font-serif text-[10px] uppercase tracking-wider text-sky-300">
               {snapshot.opponent?.display_name || "Rival"}
             </div>
             <div className="font-mono text-2xl font-bold text-sky-300">{rivalRevealedVotes}</div>
           </div>
         </div>
 
-        {/* One-by-One Vote Cards */}
+        {/* One-by-One Vote Ledger */}
         {stage !== "gathering" && (
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="relative z-10 mt-5 grid gap-3 sm:grid-cols-2">
             <AnimatePresence>
               {revealedVotes.map((v) => {
                 const votedMe = v.voted_for_player_id === snapshot.player.player_id;
@@ -223,10 +227,10 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
                     initial={{ opacity: 0, y: 18, scale: 0.95 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={{ type: "spring", stiffness: 220, damping: 20 }}
-                    className={`rounded-xl border p-3.5 ${
+                    className={`rounded-sm border p-3.5 ${
                       votedMe
                         ? "border-gold/55 bg-gold/10"
-                        : "border-sky-400/35 bg-slate-950/50"
+                        : "border-sky-400/35 bg-slate-950/45"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -236,11 +240,11 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
                           <div className="font-serif text-sm font-bold text-gold-bright">
                             {v.npc_name}
                           </div>
-                          <div className="text-[10px] text-parchment/60">{v.npc_title}</div>
+                          <div className="text-[11px] text-parchment/65">{v.npc_title}</div>
                         </div>
                       </div>
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                        className={`rounded-sm border px-2.5 py-0.5 font-serif text-[11px] font-bold ${
                           votedMe
                             ? "border-gold-bright/70 bg-gold/20 text-gold-bright"
                             : "border-sky-400/50 bg-sky-500/15 text-sky-200"
@@ -249,7 +253,7 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
                         {v.voted_for_name}
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-parchment/80">{v.reasoning}</p>
+                    <p className="mt-2 text-sm italic leading-snug text-parchment/85">{v.reasoning}</p>
                   </motion.div>
                 );
               })}
@@ -264,48 +268,48 @@ export default function CeremonyScreen({ snapshot, onPlayAgain }: Props) {
               <motion.div
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="mt-5 rounded-xl border-2 border-sky-400/70 bg-sky-950/45 p-4 shadow-[0_0_30px_rgba(56,189,248,0.25)]"
+                className="relative z-10 mt-5 rounded-sm border-2 border-sky-400/70 bg-sky-950/45 p-4 shadow-[0_0_30px_rgba(56,189,248,0.25)]"
               >
                 <div className="flex items-center gap-3">
                   <NpcPortrait npcId="rowan" size={44} />
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                    <div className="flex items-center gap-1.5 font-serif text-xs font-bold uppercase tracking-wider text-sky-300">
                       <Shield className="h-4 w-4" /> Secret Seventh Voter: Sir Rowan
                     </div>
-                    <p className="mt-1 text-sm text-sky-100">{result.rowan_reason}</p>
+                    <p className="mt-1 text-sm italic text-sky-100">{result.rowan_reason}</p>
                   </div>
                 </div>
               </motion.div>
             )}
         </AnimatePresence>
 
-        {/* Final Verdict Screen (Won or Exiled) */}
+        {/* Final Verdict Banner (Won or Exiled) */}
         <AnimatePresence>
           {stage === "verdict" && (
             <motion.div
               initial={{ opacity: 0, y: 20, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: "spring", stiffness: 180, damping: 20 }}
-              className={`mt-6 rounded-2xl border-2 p-6 text-center ${
+              className={`relative z-10 mt-6 rounded-sm border-2 p-6 text-center ${
                 isWinner
-                  ? "border-gold-bright bg-gradient-to-b from-gold/20 to-black/60 shadow-[0_0_40px_rgba(245,215,127,0.3)]"
-                  : "border-red-500/60 bg-gradient-to-b from-red-950/50 to-black/70 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
+                  ? "border-gold-bright bg-gradient-to-b from-gold/20 to-black/55 shadow-[0_0_40px_rgba(245,215,127,0.3)]"
+                  : "border-red-500/60 bg-gradient-to-b from-red-950/50 to-black/65 shadow-[0_0_40px_rgba(239,68,68,0.2)]"
               }`}
             >
-              <div className="text-xs font-bold uppercase tracking-[0.25em] text-gold">
+              <div className="font-serif text-xs font-bold uppercase tracking-[0.25em] text-gold">
                 Royal Decree • {result.ending_tier}
               </div>
               <h1 className="mt-2 font-serif text-3xl font-bold text-gold-bright sm:text-4xl">
                 {isWinner ? "Long Live the New Monarch of Eldoria!" : "Exiled Beyond the Silver Gate"}
               </h1>
-              <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-parchment/90">
+              <p className="mx-auto mt-3 max-w-2xl text-base italic leading-relaxed text-parchment/90">
                 {result.epilogue_narrative}
               </p>
 
               <div className="mt-6 flex justify-center">
                 <button
                   onClick={onPlayAgain}
-                  className="royal-button flex items-center gap-2 rounded-xl px-7 py-3 text-sm"
+                  className="royal-button flex items-center gap-2 rounded-sm px-7 py-3 font-serif text-sm uppercase tracking-wider"
                 >
                   <RotateCcw className="h-4 w-4" />
                   Return to Royal Lobby

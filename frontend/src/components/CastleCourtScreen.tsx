@@ -454,6 +454,13 @@ export default function CastleCourtScreen({
                   </div>
                 </div>
               ))}
+              {currentChat.length > 0 && currentChat[currentChat.length - 1].role === "player" && (
+                <div className="flex justify-start">
+                  <div className="rounded-xl border border-gold/25 bg-black/45 px-3.5 py-2 text-xs italic text-gold/80">
+                    {selectedNpc.name} weighs your words...
+                  </div>
+                </div>
+              )}
               <div ref={chatEndRef} />
             </div>
 
