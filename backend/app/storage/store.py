@@ -567,10 +567,19 @@ class RedisPostgresStore(InMemoryStore):
     async def save_match(self, match: MatchState) -> None:
         await super().save_match(match)
         if self._redis is not None:
-            async with self._redis.pipeline(transaction=False) as pipe:
-                pipe.set(f"match:{match.match_id}", match.model_dump_json(), ex=7200)
-                pipe.set(f"room:{match.room_code.upper()}", match.match_id, ex=7200)
-                await pipe.execute()
+            async def _save_redis() -> None:
+                try:
+                    async with self._redis.pipeline(transaction=False) as pipe:
+                        pipe.set(f"match:{match.match_id}", match.model_dump_json(), ex=7200)
+                        pipe.set(f"room:{match.room_code.upper()}", match.match_id, ex=7200)
+                        await pipe.execute()
+                except Exception as exc:
+                    logger.warning("Background Redis save_match failed: %s", exc)
+
+            if match.finalised:
+                await _save_redis()
+            else:
+                self._spawn_bg(_save_redis())
         if self._pg_session_factory is not None:
             if match.finalised:
                 await self._persist_match_pg(match)
@@ -616,10 +625,15 @@ class RedisPostgresStore(InMemoryStore):
             logger.warning("Background PG save_match failed: %s", exc)
 
     async def get_match(self, match_id: str) -> Optional[MatchState]:
+        local = await super().get_match(match_id)
+        if local is not None:
+            return local
         if self._redis is not None:
             raw = await self._redis.get(f"match:{match_id}")
             if raw:
-                return MatchState.model_validate_json(raw)
+                st = MatchState.model_validate_json(raw)
+                await super().save_match(st)
+                return st
         if self._pg_session_factory is not None:
             from sqlalchemy import select
             from app.storage.db_models import MatchRecord
@@ -629,32 +643,41 @@ class RedisPostgresStore(InMemoryStore):
                     await session.execute(select(MatchRecord).where(MatchRecord.match_id == match_id))
                 ).scalar_one_or_none()
                 if row and row.state_json:
-                    return MatchState.model_validate(row.state_json)
-        return await super().get_match(match_id)
+                    st = MatchState.model_validate(row.state_json)
+                    await super().save_match(st)
+                    return st
+        return None
 
     async def set_player_groq_key(self, match_id: str, player_id: str, api_key: str) -> None:
         await super().set_player_groq_key(match_id, player_id, api_key)
         cleaned = api_key.strip()
         if self._redis is not None and cleaned:
             token = self._fernet.encrypt(cleaned.encode("utf-8")).decode("ascii")
-            await self._redis.set(f"byok:{match_id}:{player_id}", token, ex=7200)
+            self._spawn_bg(self._redis.set(f"byok:{match_id}:{player_id}", token, ex=7200))
 
     async def get_player_groq_key(self, match_id: str, player_id: str) -> Optional[str]:
+        local = await super().get_player_groq_key(match_id, player_id)
+        if local:
+            return local
         if self._redis is not None:
             raw = await self._redis.get(f"byok:{match_id}:{player_id}")
             if raw:
                 try:
-                    return self._fernet.decrypt(raw.encode("ascii")).decode("utf-8")
+                    val = self._fernet.decrypt(raw.encode("ascii")).decode("utf-8")
+                    await super().set_player_groq_key(match_id, player_id, val)
+                    return val
                 except Exception as exc:
                     logger.warning("Failed decrypting BYOK key for %s/%s: %s", match_id, player_id, exc)
                     return None
-        return await super().get_player_groq_key(match_id, player_id)
+        return None
 
     async def has_player_groq_key(self, match_id: str, player_id: str) -> bool:
+        if await super().has_player_groq_key(match_id, player_id):
+            return True
         if self._redis is not None:
             if await self._redis.exists(f"byok:{match_id}:{player_id}"):
                 return True
-        return await super().has_player_groq_key(match_id, player_id)
+        return False
 
     async def delete_match_groq_keys(self, match_id: str) -> None:
         await super().delete_match_groq_keys(match_id)
@@ -757,11 +780,16 @@ class RedisPostgresStore(InMemoryStore):
     async def get_npc_state(
         self, match_id: str, npc_id: NpcId, candidate_id: str
     ) -> NPCCandidateState:
+        key = (match_id, npc_id.value, candidate_id)
+        if key in self._npc_states:
+            return self._npc_states[key].model_copy(deep=True)
         rkey = f"npc:{match_id}:{npc_id.value}:{candidate_id}"
         if self._redis is not None:
             raw = await self._redis.get(rkey)
             if raw:
-                return NPCCandidateState.model_validate_json(raw)
+                st = NPCCandidateState.model_validate_json(raw)
+                self._npc_states[key] = st.model_copy(deep=True)
+                return st
         if self._pg_session_factory is not None:
             from sqlalchemy import select
             from app.storage.db_models import NPCCandidateStateRecord
@@ -778,8 +806,9 @@ class RedisPostgresStore(InMemoryStore):
                 ).scalar_one_or_none()
                 if row and row.state_json:
                     st = NPCCandidateState.model_validate(row.state_json)
+                    self._npc_states[key] = st.model_copy(deep=True)
                     if self._redis is not None:
-                        await self._redis.set(rkey, st.model_dump_json(), ex=7200)
+                        self._spawn_bg(self._redis.set(rkey, st.model_dump_json(), ex=7200))
                     return st
         return await super().get_npc_state(match_id, npc_id, candidate_id)
 
@@ -798,7 +827,7 @@ class RedisPostgresStore(InMemoryStore):
             updated.version = current.version + 1
             self._npc_states[key] = updated.model_copy(deep=True)
             if self._redis is not None:
-                await self._redis.set(rkey, updated.model_dump_json(), ex=7200)
+                self._spawn_bg(self._redis.set(rkey, updated.model_dump_json(), ex=7200))
             if self._pg_session_factory is not None:
                 self._spawn_bg(
                     self._persist_npc_state_pg(match_id, npc_id, candidate_id, updated)
@@ -861,12 +890,19 @@ class RedisPostgresStore(InMemoryStore):
             channel = f"pubsub:{match_id}:{player_id}"
             replay_key = f"replay:{match_id}:{player_id}"
             raw = envelope.model_dump_json()
-            async with self._redis.pipeline(transaction=False) as pipe:
-                pipe.rpush(replay_key, raw)
-                pipe.ltrim(replay_key, -500, -1)
-                pipe.expire(replay_key, 7200)
-                pipe.publish(channel, raw)
-                await pipe.execute()
+
+            async def _pub_redis() -> None:
+                try:
+                    async with self._redis.pipeline(transaction=False) as pipe:
+                        pipe.rpush(replay_key, raw)
+                        pipe.ltrim(replay_key, -500, -1)
+                        pipe.expire(replay_key, 7200)
+                        pipe.publish(channel, raw)
+                        await pipe.execute()
+                except Exception as exc:
+                    logger.warning("Background Redis publish_player_event failed: %s", exc)
+
+            self._spawn_bg(_pub_redis())
 
     async def get_missed_events(
         self, match_id: str, player_id: str, last_event_id: Optional[str]

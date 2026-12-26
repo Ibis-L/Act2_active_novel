@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await coordinator.stop_watcher()
+        await llm.close()
         await store.close()
 
 

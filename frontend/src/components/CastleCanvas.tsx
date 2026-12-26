@@ -100,6 +100,18 @@ export default function CastleCanvas({
     [npcsHere]
   );
 
+  // Refs so the 60fps canvas loop never tears down on rival movement or selection updates
+  const npcPositionsRef = useRef(npcPositions);
+  npcPositionsRef.current = npcPositions;
+  const selectedNpcIdRef = useRef(selectedNpcId);
+  selectedNpcIdRef.current = selectedNpcId;
+  const rivalRef = useRef(rival);
+  rivalRef.current = rival;
+  const onEnterDoorRef = useRef(onEnterDoor);
+  onEnterDoorRef.current = onEnterDoor;
+  const onWalkRef = useRef(onWalk);
+  onWalkRef.current = onWalk;
+
   useEffect(() => {
     setTransitionAlpha(1);
     const t = setTimeout(() => setTransitionAlpha(0), 220);
@@ -349,30 +361,266 @@ export default function CastleCanvas({
 
     const drawDoor = (ctx: CanvasRenderingContext2D, d: DoorDef, near: boolean) => {
       ctx.save();
-      const glow = near ? 0.95 : 0.45 + Math.sin(tick * 0.08) * 0.15;
-      ctx.fillStyle = "#3f3847";
-      ctx.fillRect(d.x - 34, d.y - 44, 68, 72);
-      ctx.fillStyle = "#d4af37";
-      ctx.strokeRect(d.x - 34, d.y - 44, 68, 72);
-      ctx.fillStyle = "#16111b";
-      ctx.fillRect(d.x - 24, d.y - 34, 48, 56);
-      ctx.fillStyle = `rgba(212, 175, 55, ${glow * 0.3})`;
-      ctx.fillRect(d.x - 22, d.y - 32, 44, 52);
-      ctx.fillStyle = near ? "#784c26" : "#4a2e16";
-      ctx.fillRect(d.x - 20, d.y - 30, 40, 50);
-      ctx.fillStyle = "#d4af37";
-      ctx.fillRect(d.x + 10, d.y - 6, 5, 5);
+      const glow = near ? 0.98 : 0.48 + Math.sin(tick * 0.08) * 0.14;
+      const cx = d.x;
+      const cy = d.y;
 
-      ctx.font = "bold 10px sans-serif";
+      // Ground threshold shadow & stone step
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 30, 38, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4b4453";
+      ctx.fillRect(cx - 34, cy + 22, 68, 7);
+      ctx.fillStyle = "rgba(212,175,55,0.35)";
+      ctx.fillRect(cx - 34, cy + 22, 68, 2);
+
+      if (d.target === "royal_gardens") {
+        // === ROYAL GARDENS GATE: Rounded stone arch, wrought-iron lattice, creeping ivy & blossoms ===
+        // Outer stone pillars
+        ctx.fillStyle = "#52525b";
+        ctx.fillRect(cx - 36, cy - 14, 14, 38);
+        ctx.fillRect(cx + 22, cy - 14, 14, 38);
+        // Stone voussoir arch (rounded upper half)
+        ctx.beginPath();
+        ctx.arc(cx, cy - 14, 36, Math.PI, 0, false);
+        ctx.lineTo(cx + 22, cy - 14);
+        ctx.arc(cx, cy - 14, 22, 0, Math.PI, true);
+        ctx.closePath();
+        ctx.fillStyle = "#646470";
+        ctx.fill();
+        ctx.strokeStyle = "#27272a";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Arch stone block seams
+        ctx.strokeStyle = "rgba(24,24,27,0.65)";
+        ctx.lineWidth = 1;
+        for (let a = Math.PI + 0.35; a < Math.PI * 2 - 0.2; a += 0.42) {
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * 22, cy - 14 + Math.sin(a) * 22);
+          ctx.lineTo(cx + Math.cos(a) * 36, cy - 14 + Math.sin(a) * 36);
+          ctx.stroke();
+        }
+
+        // Lush emerald garden vista inside arch
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy - 14, 22, Math.PI, 0, false);
+        ctx.lineTo(cx + 22, cy + 22);
+        ctx.lineTo(cx - 22, cy + 22);
+        ctx.closePath();
+        ctx.clip();
+        const gBg = ctx.createLinearGradient(cx, cy - 36, cx, cy + 22);
+        gBg.addColorStop(0, near ? "#14532d" : "#0b2e1a");
+        gBg.addColorStop(1, "#051b11");
+        ctx.fillStyle = gBg;
+        ctx.fillRect(cx - 24, cy - 38, 48, 62);
+        // Moonlit/sunlit garden glow
+        ctx.fillStyle = `rgba(167, 243, 208, ${glow * 0.28})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 12, 18, 0, Math.PI * 2);
+        ctx.fill();
+        // Wrought-iron vertical bars & curved lattice
+        ctx.strokeStyle = near ? "#94a3b8" : "#475569";
+        ctx.lineWidth = 1.6;
+        for (let bx = cx - 16; bx <= cx + 16; bx += 8) {
+          ctx.beginPath();
+          ctx.moveTo(bx, cy - 36);
+          ctx.lineTo(bx, cy + 22);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(cx - 22, cy - 4);
+        ctx.lineTo(cx + 22, cy - 4);
+        ctx.moveTo(cx - 22, cy + 10);
+        ctx.lineTo(cx + 22, cy + 10);
+        ctx.stroke();
+        ctx.restore();
+
+        // Creeping ivy vines & garden roses over the stone arch
+        const vinePts = [
+          [-32, 16], [-30, 4], [-33, -8], [-27, -20], [-18, -32], [-6, -42],
+          [8, -44], [21, -35], [29, -22], [32, -8], [30, 8],
+        ];
+        for (let i = 0; i < vinePts.length; i++) {
+          const [vx, vy] = vinePts[i];
+          ctx.fillStyle = i % 2 === 0 ? "#15803d" : "#22c55e";
+          ctx.beginPath();
+          ctx.arc(cx + vx, cy + vy, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          if (i % 3 === 1) {
+            ctx.fillStyle = i === 4 ? "#fbbf24" : "#f43f5e";
+            ctx.beginPath();
+            ctx.arc(cx + vx + 2, cy + vy - 1, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        // Hanging lantern at keystone
+        ctx.fillStyle = "#d4af37";
+        ctx.fillRect(cx - 3, cy - 38, 6, 7);
+        ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 33, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.target === "war_council") {
+        // === WAR COUNCIL GATE: Fortified battlements, iron-studded oak doors, crossed halberds & torches ===
+        // Heavy stone frame + battlements
+        ctx.fillStyle = "#3f3a44";
+        ctx.fillRect(cx - 36, cy - 42, 72, 66);
+        for (let mx = cx - 36; mx <= cx + 24; mx += 18) {
+          ctx.fillStyle = "#524c59";
+          ctx.fillRect(mx, cy - 48, 12, 8);
+        }
+        ctx.strokeStyle = near ? "#f5d77f" : "#71717a";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - 36, cy - 42, 72, 66);
+
+        // Twin oak doors with iron bands & studs
+        ctx.fillStyle = near ? "#5c3419" : "#3d2210";
+        ctx.fillRect(cx - 24, cy - 32, 23, 54);
+        ctx.fillRect(cx + 1, cy - 32, 23, 54);
+        ctx.fillStyle = "#1c1917";
+        ctx.fillRect(cx - 24, cy - 22, 48, 4);
+        ctx.fillRect(cx - 24, cy + 4, 48, 4);
+        // Iron rivets
+        ctx.fillStyle = "#94a3b8";
+        for (let rx = cx - 20; rx <= cx + 20; rx += 10) {
+          ctx.fillRect(rx, cy - 21, 2, 2);
+          ctx.fillRect(rx, cy + 5, 2, 2);
+        }
+        // Ring knockers
+        ctx.strokeStyle = "#d4af37";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx - 6, cy - 6, 3.5, 0, Math.PI * 2);
+        ctx.arc(cx + 6, cy - 6, 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crossed halberds & crimson shield crest above door
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 18, cy - 26);
+        ctx.lineTo(cx + 18, cy - 44);
+        ctx.moveTo(cx + 18, cy - 26);
+        ctx.lineTo(cx - 18, cy - 44);
+        ctx.stroke();
+        ctx.fillStyle = "#7f1d1d";
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, cy - 42);
+        ctx.lineTo(cx + 8, cy - 42);
+        ctx.lineTo(cx + 7, cy - 32);
+        ctx.lineTo(cx, cy - 27);
+        ctx.lineTo(cx - 7, cy - 32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#d4af37";
+        ctx.stroke();
+
+        // Twin wall torches
+        for (const tx of [cx - 31, cx + 31]) {
+          ctx.fillStyle = "#78350f";
+          ctx.fillRect(tx - 1.5, cy - 12, 3, 12);
+          ctx.fillStyle = `rgba(251, 146, 60, ${glow})`;
+          ctx.beginPath();
+          ctx.arc(tx, cy - 15, 4.5 + Math.sin(tick * 0.2) * 0.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (d.target === "royal_archives") {
+        // === ROYAL ARCHIVES GATE: Pointed Gothic arch, gilded brass trim & stained-glass lancet ===
+        ctx.fillStyle = "#312e3d";
+        ctx.fillRect(cx - 34, cy - 22, 68, 46);
+        // Pointed gothic top
+        ctx.beginPath();
+        ctx.moveTo(cx - 34, cy - 22);
+        ctx.quadraticCurveTo(cx - 26, cy - 46, cx, cy - 52);
+        ctx.quadraticCurveTo(cx + 26, cy - 46, cx + 34, cy - 22);
+        ctx.closePath();
+        ctx.fillStyle = "#3f3b4d";
+        ctx.fill();
+        ctx.strokeStyle = near ? "#f5d77f" : "#d4af37";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Stained-glass rose/lancet transom
+        ctx.fillStyle = `rgba(56, 189, 248, ${glow * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 30, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#d4af37";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = `rgba(250, 204, 21, ${glow * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 30, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Carved library oak doors with brass scroll filigree
+        ctx.fillStyle = near ? "#4c2f1b" : "#2f1b0e";
+        ctx.fillRect(cx - 22, cy - 16, 21, 38);
+        ctx.fillRect(cx + 1, cy - 16, 21, 38);
+        ctx.strokeStyle = "#d4af37";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx - 19, cy - 12, 15, 30);
+        ctx.strokeRect(cx + 4, cy - 12, 15, 30);
+      } else {
+        // === THRONE ROOM GATE: Grand royal portal, crimson velvet drapes & golden crown ===
+        ctx.fillStyle = "#2e2233";
+        ctx.fillRect(cx - 36, cy - 46, 72, 70);
+        ctx.strokeStyle = near ? "#fde047" : "#d4af37";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - 36, cy - 46, 72, 70);
+
+        // Warm golden interior glow
+        const tGlow = ctx.createLinearGradient(cx, cy - 38, cx, cy + 22);
+        tGlow.addColorStop(0, `rgba(245, 215, 127, ${glow * 0.45})`);
+        tGlow.addColorStop(1, "rgba(42, 18, 28, 0.9)");
+        ctx.fillStyle = tGlow;
+        ctx.fillRect(cx - 24, cy - 36, 48, 58);
+
+        // Parted crimson velvet drapes
+        ctx.fillStyle = "#7f1d1d";
+        ctx.beginPath();
+        ctx.moveTo(cx - 26, cy - 38);
+        ctx.lineTo(cx - 8, cy - 38);
+        ctx.quadraticCurveTo(cx - 18, cy - 6, cx - 26, cy + 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx + 26, cy - 38);
+        ctx.lineTo(cx + 8, cy - 38);
+        ctx.quadraticCurveTo(cx + 18, cy - 6, cx + 26, cy + 22);
+        ctx.closePath();
+        ctx.fill();
+
+        // Golden Crown Emblem at keystone
+        ctx.fillStyle = "#f5d77f";
+        ctx.beginPath();
+        ctx.moveTo(cx - 9, cy - 39);
+        ctx.lineTo(cx - 11, cy - 47);
+        ctx.lineTo(cx - 4, cy - 43);
+        ctx.lineTo(cx, cy - 50);
+        ctx.lineTo(cx + 4, cy - 43);
+        ctx.lineTo(cx + 11, cy - 47);
+        ctx.lineTo(cx + 9, cy - 39);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Medieval parchment & gilt nameplate above gate
+      ctx.font = "bold 10px Georgia, serif";
       ctx.textAlign = "center";
-      const lbl = `→ ${d.label}`;
-      const w = ctx.measureText(lbl).width + 12;
-      ctx.fillStyle = "rgba(10, 8, 14, 0.9)";
-      ctx.fillRect(d.x - w / 2, d.y - 60, w, 16);
-      ctx.strokeStyle = near ? "#f5d77f" : "rgba(212,175,55,0.45)";
-      ctx.strokeRect(d.x - w / 2, d.y - 60, w, 16);
+      const lbl = `✦ ${d.label}`;
+      const w = ctx.measureText(lbl).width + 16;
+      const ly = cy - 68;
+      ctx.fillStyle = "rgba(12, 9, 16, 0.92)";
+      ctx.fillRect(cx - w / 2, ly, w, 17);
+      ctx.strokeStyle = near ? "#f5d77f" : "rgba(212,175,55,0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - w / 2, ly, w, 17);
       ctx.fillStyle = near ? "#f5d77f" : "#e8dcc4";
-      ctx.fillText(lbl, d.x, d.y - 49);
+      ctx.fillText(lbl, cx, ly + 12);
       ctx.restore();
     };
 
@@ -416,16 +664,16 @@ export default function CastleCanvas({
       p.x = Math.max(44, Math.min(916, p.x));
       p.y = Math.max(125, Math.min(508, p.y));
 
-      if (p.moving && onWalk && Date.now() - lastWalkEmitRef.current > 180) {
+      if (p.moving && onWalkRef.current && Date.now() - lastWalkEmitRef.current > 180) {
         lastWalkEmitRef.current = Date.now();
-        onWalk(p.x, p.y);
+        onWalkRef.current(p.x, p.y);
       }
 
       if (Date.now() > doorCooldownRef.current) {
         for (const d of doors) {
           if (Math.hypot(p.x - d.x, p.y - d.y) < 34) {
             doorCooldownRef.current = Date.now() + 1200;
-            onEnterDoor(d.target);
+            onEnterDoorRef.current(d.target);
             break;
           }
         }
@@ -691,7 +939,7 @@ export default function CastleCanvas({
       }
 
       // === 3. NPCs ===
-      for (const { npc, x, y } of npcPositions) {
+      for (const { npc, x, y } of npcPositionsRef.current) {
         const st = NPC_STYLE[npc.id] || NPC_STYLE.rowan;
         const near = Math.hypot(p.x - x, p.y - y) < 88;
         drawCharacter(
@@ -700,7 +948,7 @@ export default function CastleCanvas({
           y,
           st,
           npc.name.split(" ").slice(-1)[0],
-          npc.id === selectedNpcId,
+          npc.id === selectedNpcIdRef.current,
           false,
           1,
           near,
@@ -709,21 +957,22 @@ export default function CastleCanvas({
       }
 
       // === 4. Rival Candidate (when in the same room!) ===
-      if (rival && rival.location === location) {
+      const curRival = rivalRef.current;
+      if (curRival && curRival.location === location) {
         const rx = rivalAnimRef.current;
-        const rdist = Math.hypot(rival.x - rx.x, rival.y - rx.y);
+        const rdist = Math.hypot(curRival.x - rx.x, curRival.y - rx.y);
         const rMoving = rdist > 3;
-        rx.x += (rival.x - rx.x) * 0.12;
-        rx.y += (rival.y - rx.y) * 0.12;
+        rx.x += (curRival.x - rx.x) * 0.12;
+        rx.y += (curRival.y - rx.y) * 0.12;
         drawCharacter(
           ctx,
           rx.x,
           rx.y,
           { cloak: "#1e3a8a", tunic: "#172554", hair: "#334155", trim: "#93c5fd", hat: "crown" },
-          `${rival.display_name} (Rival)`,
+          `${curRival.display_name} (Rival)`,
           false,
           rMoving,
-          rival.x >= rx.x ? 1 : -1,
+          curRival.x >= rx.x ? 1 : -1,
           false,
           true
         );
@@ -748,7 +997,7 @@ export default function CastleCanvas({
 
     raf = requestAnimationFrame(render);
     return () => cancelAnimationFrame(raf);
-  }, [location, doors, npcPositions, selectedNpcId, rival, onEnterDoor, onWalk]);
+  }, [location, doors]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;

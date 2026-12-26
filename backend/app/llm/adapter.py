@@ -37,6 +37,20 @@ class LLMAdapter:
         self._groq_buckets: Dict[str, Deque[float]] = defaultdict(deque)
         self._groq_locks: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._key_invalid: Dict[str, bool] = {}
+        self._http: Optional[httpx.AsyncClient] = None
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                timeout=httpx.Timeout(self.settings.llm_timeout_seconds),
+                limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=60.0),
+            )
+        return self._http
+
+    async def close(self) -> None:
+        if self._http is not None and not self._http.is_closed:
+            await self._http.aclose()
+            self._http = None
 
     def _model_for_task(self, task: str) -> str:
         override = {
@@ -103,8 +117,8 @@ class LLMAdapter:
         if provider == "fallback" or (self._key_invalid.get(provider) and not groq_api_key_override):
             raise RuntimeError("Using deterministic fallback")
 
-        timeout = httpx.Timeout(self.settings.llm_timeout_seconds)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        client = self._get_http_client()
+        if True:
             if provider in ("groq", "cerebras", "openai"):
                 if provider == "groq":
                     api_key = groq_api_key_override or self.settings.groq_api_key
@@ -327,8 +341,8 @@ class LLMAdapter:
             "stream": True,
         }
         full_text: List[str] = []
-        timeout = httpx.Timeout(self.settings.llm_timeout_seconds)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        client = self._get_http_client()
+        if True:
             async with client.stream(
                 "POST",
                 url,
@@ -540,7 +554,7 @@ class LLMAdapter:
                     task="evaluation",
                     json_mode=True,
                     temperature=0.0,
-                    max_tokens=240,
+                    max_tokens=150,
                     groq_api_key_override=groq_api_key_override,
                 )
                 return InterviewEvalResult.model_validate(self._extract_json(raw))

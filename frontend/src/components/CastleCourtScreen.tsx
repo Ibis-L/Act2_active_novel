@@ -10,7 +10,6 @@ import {
   Clock,
   Crown,
   FileText,
-  Footprints,
   MessageSquare,
   Send,
   Volume2,
@@ -285,7 +284,7 @@ export default function CastleCourtScreen({
               {ROOM_TITLES[snapshot.player.current_location]}
             </div>
             <div className="text-[11px] text-parchment/70">
-              {snapshot.player.display_name} • Room {snapshot.room_code}
+              {snapshot.player.display_name} • Seal {snapshot.room_code}
               {aiFallbackActive && (
                 <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
                   Local Counsel Mode
@@ -294,17 +293,6 @@ export default function CastleCourtScreen({
             </div>
           </div>
         </div>
-
-        {/* Live Rival Sighting Pill */}
-        {activeRival && (
-          <div className="pointer-events-auto hidden items-center gap-2 rounded-xl border border-sky-400/35 bg-slate-950/80 px-3.5 py-2 text-xs text-sky-200 backdrop-blur-md md:flex">
-            <Footprints className="h-3.5 w-3.5 text-sky-400" />
-            <span>
-              <strong className="text-sky-100">{activeRival.display_name}</strong> is in{" "}
-              <span className="text-sky-300">{ROOM_TITLES[activeRival.location]}</span>
-            </span>
-          </div>
-        )}
 
         <div className="pointer-events-auto flex items-center gap-2">
           <div
@@ -335,7 +323,7 @@ export default function CastleCourtScreen({
             className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-black/80 px-3 py-2 text-xs font-semibold text-parchment backdrop-blur-md hover:border-gold"
           >
             <FileText className="h-3.5 w-3.5 text-gold" />
-            Dossier
+            Royal Dossier
           </button>
 
           {selectedNpc && !chatOpen && (
@@ -344,7 +332,7 @@ export default function CastleCourtScreen({
               className="flex items-center gap-1.5 rounded-xl border border-gold/60 bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-bright backdrop-blur-md"
             >
               <MessageSquare className="h-3.5 w-3.5" />
-              Chat
+              Audience
             </button>
           )}
 
@@ -353,7 +341,7 @@ export default function CastleCourtScreen({
             onClick={handleConclude}
             className="rounded-xl border border-gold/50 bg-crimson/90 px-3.5 py-2 text-xs font-semibold text-parchment backdrop-blur-md hover:bg-crimson"
           >
-            {concluding ? "Summoning..." : "Conclude & Vote"}
+            {concluding ? "Summoning..." : "Summon the Vote"}
           </button>
         </div>
       </header>
@@ -415,7 +403,7 @@ export default function CastleCourtScreen({
                               ? "Won by Rival"
                               : st === "completed"
                                 ? "Audience Concluded"
-                                : "Speaking";
+                                : "In Counsel";
                     const badgeCls =
                       st === "in_interview"
                         ? "border-amber-400/60 bg-amber-500/20 text-amber-200"

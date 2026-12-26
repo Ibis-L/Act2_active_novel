@@ -19,7 +19,8 @@ const config: Config = {
         crimson: "#7a1c24",
       },
       fontFamily: {
-        serif: ["Georgia", "Cambria", "Times New Roman", "serif"],
+        serif: ["var(--font-cinzel)", "Georgia", "Cambria", "Times New Roman", "serif"],
+        body: ["var(--font-cormorant)", "Georgia", "Cambria", "serif"],
       },
     },
   },

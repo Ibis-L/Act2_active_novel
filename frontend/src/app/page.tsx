@@ -27,6 +27,19 @@ export default function HomePage() {
   const [aiFallbackActive, setAiFallbackActive] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
+  const pendingLocRef = useRef<{ target: PlayerSafeSnapshot["player"]["current_location"]; expiresAt: number } | null>(null);
+
+  const handleOptimisticUpdate = useCallback((snap: PlayerSafeSnapshot) => {
+    setSnapshot((prev) => {
+      if (prev && snap.player.current_location !== prev.player.current_location) {
+        pendingLocRef.current = {
+          target: snap.player.current_location,
+          expiresAt: Date.now() + 3000,
+        };
+      }
+      return snap;
+    });
+  }, []);
 
   const handleJoined = (auth: AuthMatchResponse) => {
     setToken(auth.token);
@@ -103,7 +116,21 @@ export default function HomePage() {
         }
 
         if (msg.type === "state_snapshot") {
-          setSnapshot(msg.payload);
+          const incoming = msg.payload as PlayerSafeSnapshot;
+          const pending = pendingLocRef.current;
+          if (pending && Date.now() < pending.expiresAt && incoming.player.current_location !== pending.target) {
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...incoming,
+                    player: { ...incoming.player, current_location: prev.player.current_location },
+                    npcs_here: prev.npcs_here,
+                  }
+                : incoming
+            );
+          } else {
+            setSnapshot(incoming);
+          }
         } else if (msg.type === "match_phase_changed" || msg.type === "match_started") {
           api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "location_changed") {
@@ -111,6 +138,13 @@ export default function HomePage() {
             location: PlayerSafeSnapshot["player"]["current_location"];
             npcs_here?: PlayerSafeSnapshot["npcs_here"];
           };
+          const pending = pendingLocRef.current;
+          if (pending && Date.now() < pending.expiresAt) {
+            if (location !== pending.target) {
+              return;
+            }
+            pendingLocRef.current = null;
+          }
           setSnapshot((prev) =>
             prev
               ? {
@@ -134,11 +168,6 @@ export default function HomePage() {
             x: rp.x,
             y: rp.y,
           });
-          if (rp.from_location !== rp.location) {
-            const roomLabel = rp.location.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-            setRivalBanner(`${rp.display_name} moved to ${roomLabel}`);
-            setTimeout(() => setRivalBanner(null), 3500);
-          }
         } else if (msg.type === "conclude_requested") {
           setRivalBanner(`${msg.payload.requested_by} is ready to conclude & vote!`);
           setTimeout(() => setRivalBanner(null), 5000);
@@ -293,7 +322,7 @@ export default function HomePage() {
       onSendWsMessage={sendWsMessage}
       messagesByNpc={messagesByNpc}
       onSeedNpcHistory={seedNpcHistory}
-      onUpdated={setSnapshot}
+      onUpdated={handleOptimisticUpdate}
       rivalPresence={rivalPresence}
       rivalBanner={rivalBanner}
       interviewByNpc={interviewByNpc}
