@@ -57,136 +57,279 @@ export default function PixelBackdrop({ scene }: Props) {
       ctx.imageSmoothingEnabled = false;
 
       if (scene === "citadel") {
-        // Night sky gradient
-        const sky = ctx.createLinearGradient(0, 0, 0, 180);
-        sky.addColorStop(0, "#090714");
-        sky.addColorStop(0.55, "#19112b");
-        sky.addColorStop(1, "#2d1a38");
+        // Rich twilight-to-amber-horizon sky gradient
+        const sky = ctx.createLinearGradient(0, 0, 0, 185);
+        sky.addColorStop(0, "#05040d");
+        sky.addColorStop(0.38, "#120c24");
+        sky.addColorStop(0.72, "#281633");
+        sky.addColorStop(1, "#4a2232");
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Twinkling pixel stars
-        for (const s of stars) {
-          const alpha = 0.35 + 0.55 * Math.abs(Math.sin(tick * 0.03 + s.phase));
-          ctx.fillStyle = `rgba(245, 225, 175, ${alpha.toFixed(2)})`;
+        // Soft volumetric moonlight & horizon glow
+        const moonGlow = ctx.createRadialGradient(392, 46, 4, 392, 46, 95);
+        moonGlow.addColorStop(0, "rgba(254, 243, 199, 0.28)");
+        moonGlow.addColorStop(0.4, "rgba(212, 175, 55, 0.1)");
+        moonGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = moonGlow;
+        ctx.fillRect(280, 0, 200, 160);
+
+        // Twinkling multi-hue pixel stars
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const alpha = 0.25 + 0.7 * Math.abs(Math.sin(tick * 0.025 + s.phase));
+          ctx.fillStyle =
+            i % 4 === 0
+              ? `rgba(186, 230, 253, ${alpha.toFixed(2)})`
+              : `rgba(254, 240, 195, ${alpha.toFixed(2)})`;
           ctx.fillRect(s.x, s.y, s.size, s.size);
         }
 
-        // Crescent Moon + halo
-        ctx.fillStyle = "rgba(245, 215, 127, 0.12)";
-        ctx.beginPath();
-        ctx.arc(390, 44, 28, 0, Math.PI * 2);
-        ctx.fill();
+        // Detailed pixel Moon with subtle craters
         ctx.fillStyle = "#fef3c7";
         ctx.beginPath();
-        ctx.arc(390, 44, 12, 0, Math.PI * 2);
+        ctx.arc(392, 46, 15, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#140e24";
+        ctx.fillStyle = "#e7d39a";
+        ctx.fillRect(385, 40, 4, 3);
+        ctx.fillRect(395, 49, 5, 4);
+        ctx.fillRect(388, 52, 3, 2);
+        ctx.fillStyle = "#100b21";
         ctx.beginPath();
-        ctx.arc(395, 41, 10, 0, Math.PI * 2);
+        ctx.arc(398, 41, 12, 0, Math.PI * 2);
         ctx.fill();
 
-        // Distant mountain silhouettes
-        ctx.fillStyle = "#161024";
+        // Slowly drifting translucent night clouds
+        for (let c = 0; c < 4; c++) {
+          const cx = ((c * 135 + tick * (0.08 + c * 0.02)) % (W + 120)) - 60;
+          const cy = 28 + c * 18;
+          ctx.fillStyle = "rgba(38, 25, 56, 0.45)";
+          ctx.fillRect(Math.round(cx), cy, 56, 6);
+          ctx.fillRect(Math.round(cx) + 10, cy - 4, 34, 4);
+        }
+
+        // Far jagged mountain range with moonlit silver ridges
+        ctx.fillStyle = "#130d21";
         ctx.beginPath();
-        ctx.moveTo(0, 175);
-        ctx.lineTo(65, 122);
-        ctx.lineTo(135, 158);
-        ctx.lineTo(220, 112);
-        ctx.lineTo(310, 155);
-        ctx.lineTo(395, 118);
-        ctx.lineTo(480, 162);
+        ctx.moveTo(0, 178);
+        ctx.lineTo(48, 124);
+        ctx.lineTo(95, 148);
+        ctx.lineTo(155, 108);
+        ctx.lineTo(220, 146);
+        ctx.lineTo(290, 104);
+        ctx.lineTo(355, 142);
+        ctx.lineTo(415, 114);
+        ctx.lineTo(480, 154);
         ctx.lineTo(480, 270);
         ctx.lineTo(0, 270);
         ctx.closePath();
         ctx.fill();
 
-        // Midground hills & pine treeline
-        ctx.fillStyle = "#100c1a";
-        ctx.fillRect(0, 172, W, 98);
-        for (let tx = 8; tx < W; tx += 14) {
-          const th = 10 + ((tx * 7) % 12);
-          ctx.fillStyle = "#0b1a14";
+        // Moonlit ridge highlights
+        ctx.strokeStyle = "rgba(226, 232, 240, 0.16)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(48, 124);
+        ctx.lineTo(68, 134);
+        ctx.moveTo(155, 108);
+        ctx.lineTo(176, 122);
+        ctx.moveTo(290, 104);
+        ctx.lineTo(312, 118);
+        ctx.moveTo(415, 114);
+        ctx.lineTo(436, 128);
+        ctx.stroke();
+
+        // Valley mist band behind the citadel
+        const mist = ctx.createLinearGradient(0, 142, 0, 184);
+        mist.addColorStop(0, "rgba(148, 163, 184, 0)");
+        mist.addColorStop(0.5, "rgba(148, 163, 184, 0.14)");
+        mist.addColorStop(1, "rgba(28, 18, 36, 0.35)");
+        ctx.fillStyle = mist;
+        ctx.fillRect(0, 142, W, 42);
+
+        // Midground rolling hills & dense layered pine forest
+        ctx.fillStyle = "#0e0a17";
+        ctx.fillRect(0, 170, W, 100);
+        for (let tx = 4; tx < W; tx += 10) {
+          const th = 12 + ((tx * 13) % 14);
+          ctx.fillStyle = tx % 20 === 0 ? "#091712" : "#0c1f18";
           ctx.beginPath();
           ctx.moveTo(tx, 174);
-          ctx.lineTo(tx + 6, 174 - th);
-          ctx.lineTo(tx + 12, 174);
+          ctx.lineTo(tx + 5, 174 - th);
+          ctx.lineTo(tx + 10, 174);
           ctx.closePath();
           ctx.fill();
         }
 
-        // Eldoria Royal Citadel silhouette & glowing windows
-        const drawTower = (x: number, y: number, w: number, h: number, spireH: number) => {
-          ctx.fillStyle = "#221a2e";
+        // === ELDORIA ROYAL CITADEL (Detailed Stone Keep, Spires, Buttresses & Stained Glass) ===
+        const drawCitadelTower = (
+          x: number,
+          y: number,
+          w: number,
+          h: number,
+          spireH: number,
+          hasBanner: boolean
+        ) => {
+          // Main masonry body + moonlit right bevel
+          ctx.fillStyle = "#21192e";
           ctx.fillRect(x, y, w, h);
-          ctx.fillStyle = "#2e243d";
-          ctx.fillRect(x + 2, y, 3, h);
-          // Battlements
-          for (let bx = x; bx < x + w; bx += 6) {
-            ctx.fillStyle = "#2a2038";
-            ctx.fillRect(bx, y - 4, 4, 4);
+          ctx.fillStyle = "#161021";
+          ctx.fillRect(x, y, 4, h);
+          ctx.fillStyle = "#312642";
+          ctx.fillRect(x + w - 4, y, 4, h);
+
+          // Horizontal stone courses
+          ctx.fillStyle = "rgba(0,0,0,0.22)";
+          for (let sy = y + 12; sy < y + h; sy += 12) {
+            ctx.fillRect(x, sy, w, 1);
           }
-          // Pointed spire
+
+          // Crenellated battlements
+          ctx.fillStyle = "#2e243e";
+          ctx.fillRect(x - 2, y - 3, w + 4, 4);
+          for (let bx = x - 2; bx < x + w + 2; bx += 6) {
+            ctx.fillRect(bx, y - 7, 4, 4);
+          }
+
+          // Conical slate roof with moonlit highlight
           if (spireH > 0) {
-            ctx.fillStyle = "#4c1420";
+            ctx.fillStyle = "#45131f";
             ctx.beginPath();
-            ctx.moveTo(x - 2, y - 4);
-            ctx.lineTo(x + w / 2, y - 4 - spireH);
-            ctx.lineTo(x + w + 2, y - 4);
+            ctx.moveTo(x - 3, y - 7);
+            ctx.lineTo(x + w / 2, y - 7 - spireH);
+            ctx.lineTo(x + w + 3, y - 7);
             ctx.closePath();
             ctx.fill();
-            // Gold finial + fluttering pennant
-            ctx.fillStyle = "#d4af37";
-            ctx.fillRect(x + w / 2, y - 8 - spireH, 1, 5);
-            const wave = Math.sin(tick * 0.1 + x) > 0 ? 1 : 0;
-            ctx.fillStyle = "#991b1b";
-            ctx.fillRect(x + w / 2 + 1, y - 8 - spireH + wave, 7, 3);
+            // Right moonlit roof slope
+            ctx.fillStyle = "#6b1d2e";
+            ctx.beginPath();
+            ctx.moveTo(x + w / 2, y - 7 - spireH);
+            ctx.lineTo(x + w + 3, y - 7);
+            ctx.lineTo(x + w / 2 + 2, y - 7);
+            ctx.closePath();
+            ctx.fill();
+
+            // Gold finial + fluttering heraldic pennant
+            ctx.fillStyle = "#f5d77f";
+            ctx.fillRect(x + w / 2, y - 12 - spireH, 1, 6);
+            if (hasBanner) {
+              const wave = Math.sin(tick * 0.1 + x) > 0 ? 1 : 0;
+              ctx.fillStyle = "#991b1b";
+              ctx.fillRect(x + w / 2 + 1, y - 12 - spireH + wave, 9, 3);
+              ctx.fillStyle = "#f5d77f";
+              ctx.fillRect(x + w / 2 + 3, y - 11 - spireH + wave, 3, 1);
+            }
           }
-          // Glowing warm windows
-          for (let wy = y + 10; wy < y + h - 14; wy += 16) {
-            ctx.fillStyle = "#fbbf24";
-            ctx.fillRect(x + Math.floor(w / 2) - 2, wy, 4, 6);
+
+          // Glowing arched windows
+          for (let wy = y + 12; wy < y + h - 16; wy += 18) {
+            const wx = x + Math.floor(w / 2) - 2;
+            ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+            ctx.fillRect(wx - 2, wy - 2, 8, 10);
+            ctx.fillStyle = "#fde047";
+            ctx.fillRect(wx, wy, 4, 6);
           }
         };
 
-        drawTower(128, 108, 24, 72, 22);
-        drawTower(156, 94, 28, 86, 26);
-        drawTower(188, 82, 40, 98, 34); // Central Keep
-        drawTower(232, 92, 32, 88, 28);
-        drawTower(268, 106, 26, 74, 22);
-        drawTower(298, 114, 22, 66, 18);
+        // Flanking outer towers & grand central keep
+        drawCitadelTower(104, 114, 24, 68, 20, false);
+        drawCitadelTower(132, 98, 28, 84, 26, true);
+        drawCitadelTower(164, 86, 32, 96, 28, false);
+        drawCitadelTower(200, 68, 52, 114, 40, true); // Grand Sovereign Keep
+        drawCitadelTower(256, 86, 32, 96, 28, false);
+        drawCitadelTower(292, 98, 28, 84, 26, true);
+        drawCitadelTower(324, 114, 24, 68, 20, false);
 
-        // Curtain wall & main gatehouse
+        // Rose stained-glass window in the Grand Sovereign Keep
+        ctx.fillStyle = "#0f0a18";
+        ctx.beginPath();
+        ctx.arc(226, 98, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(245, 215, 127, 0.75)";
+        ctx.beginPath();
+        ctx.arc(226, 98, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#991b1b";
+        ctx.fillRect(225, 92, 2, 12);
+        ctx.fillRect(220, 97, 12, 2);
+
+        // Curtain wall & hanging crimson banners
         ctx.fillStyle = "#1b1426";
-        ctx.fillRect(148, 134, 152, 46);
-        ctx.fillStyle = "#3f2e1d";
-        ctx.fillRect(208, 152, 24, 28);
-        ctx.fillStyle = "rgba(251, 191, 36, 0.35)";
-        ctx.fillRect(212, 156, 16, 24);
-
-        // Shimmering moat & reflections
-        ctx.fillStyle = "#0a1120";
-        ctx.fillRect(0, 182, W, 30);
-        for (let rx = 140; rx < 310; rx += 18) {
-          const shift = Math.round(Math.sin(tick * 0.08 + rx) * 2);
-          ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
-          ctx.fillRect(rx + shift, 190 + (rx % 9), 8, 2);
+        ctx.fillRect(128, 136, 196, 46);
+        for (const bx of [150, 180, 272, 302]) {
+          ctx.fillStyle = "#7f1d1d";
+          ctx.fillRect(bx, 140, 8, 20);
+          ctx.fillStyle = "#d4af37";
+          ctx.fillRect(bx, 140, 8, 2);
+          ctx.fillRect(bx + 2, 146, 4, 4);
         }
 
-        // Foreground cobblestone courtyard & bridge
-        ctx.fillStyle = "#1c1622";
-        ctx.fillRect(0, 212, W, 58);
-        ctx.fillStyle = "#2b2233";
-        ctx.fillRect(202, 180, 36, 36);
-        for (let cx = 0; cx < W; cx += 16) {
-          ctx.fillStyle = cx % 32 === 0 ? "#241d2c" : "#17121d";
-          ctx.fillRect(cx, 214, 14, 6);
-          ctx.fillRect((cx + 8) % W, 222, 14, 6);
+        // Arched Gatehouse & Portcullis with warm golden light spilling out
+        ctx.fillStyle = "#2b2138";
+        ctx.fillRect(208, 138, 36, 44);
+        ctx.fillStyle = "#f59e0b";
+        ctx.beginPath();
+        ctx.arc(226, 162, 11, Math.PI, 0);
+        ctx.lineTo(237, 182);
+        ctx.lineTo(215, 182);
+        ctx.closePath();
+        ctx.fill();
+        // Portcullis iron grate
+        ctx.fillStyle = "#1c1917";
+        for (let gx = 217; gx <= 235; gx += 4) {
+          ctx.fillRect(gx, 154, 1, 14);
+        }
+        ctx.fillRect(215, 160, 22, 1);
+
+        // Shimmering Moat with rippling tower & moonlight reflections
+        const moatGrad = ctx.createLinearGradient(0, 182, 0, 214);
+        moatGrad.addColorStop(0, "#080f1d");
+        moatGrad.addColorStop(1, "#0d172b");
+        ctx.fillStyle = moatGrad;
+        ctx.fillRect(0, 182, W, 32);
+
+        for (let ry = 184; ry < 212; ry += 3) {
+          const wave = Math.round(Math.sin(tick * 0.06 + ry * 0.5) * 3);
+          ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+          ctx.fillRect(214 + wave, ry, 24, 1);
+          ctx.fillStyle = "rgba(254, 243, 199, 0.16)";
+          ctx.fillRect(384 + wave, ry, 14, 1);
         }
 
-        // Foreground braziers
-        drawPixelTorch(ctx, 42, 218, tick);
-        drawPixelTorch(ctx, 438, 218, tick);
+        // Foreground Stone Courtyard, Bridge & Parapet
+        ctx.fillStyle = "#1a1421";
+        ctx.fillRect(0, 214, W, 56);
+        // Stone drawbridge over moat
+        ctx.fillStyle = "#2d2336";
+        ctx.fillRect(204, 182, 44, 34);
+        ctx.fillStyle = "#453752";
+        ctx.fillRect(204, 182, 4, 34);
+        ctx.fillRect(244, 182, 4, 34);
+
+        // Cobblestone pattern
+        for (let cy = 216; cy < 270; cy += 8) {
+          for (let cx = (cy % 16 === 0 ? 0 : 8); cx < W; cx += 18) {
+            ctx.fillStyle = (cx + cy) % 3 === 0 ? "#241c2d" : "#15101b";
+            ctx.fillRect(cx, cy, 15, 6);
+          }
+        }
+
+        // Twin sentinel silhouettes flanking the bridge
+        for (const sx of [194, 256]) {
+          ctx.fillStyle = "#09070d";
+          ctx.fillRect(sx - 2, 198, 5, 16);
+          ctx.fillRect(sx - 1, 194, 3, 4);
+          // Halberd
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillRect(sx + 4, 186, 1, 28);
+          ctx.fillRect(sx + 3, 186, 3, 4);
+        }
+
+        // Foreground iron braziers with flickering fire
+        drawPixelTorch(ctx, 44, 216, tick);
+        drawPixelTorch(ctx, 132, 222, tick + 5);
+        drawPixelTorch(ctx, 348, 222, tick + 9);
+        drawPixelTorch(ctx, 436, 216, tick + 13);
       } else if (scene === "throne_hall") {
         // Grand Throne Hall pixel backdrop
         const bg = ctx.createLinearGradient(0, 0, 0, H);
