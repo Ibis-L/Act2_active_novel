@@ -542,8 +542,6 @@ class RedisPostgresStore(InMemoryStore):
             await self._redis.zadd("match_deadlines", {match_id: end_timestamp})
 
     async def get_due_matches(self, now_ts: float) -> List[str]:
-        if self._redis is not None:
-            return await self._redis.zrangebyscore("match_deadlines", min="-inf", max=now_ts)
         return await super().get_due_matches(now_ts)
 
     async def clear_match_deadline(self, match_id: str) -> None:
@@ -751,22 +749,6 @@ class RedisPostgresStore(InMemoryStore):
         return await super().get_match_by_room_code(code)
 
     async def list_active_matches(self) -> List[MatchState]:
-        if self._pg_session_factory is not None:
-            try:
-                from sqlalchemy import select
-                from app.storage.db_models import MatchRecord
-
-                async with self._pg_session_factory() as session:
-                    rows = (
-                        await session.execute(
-                            select(MatchRecord).where(
-                                MatchRecord.phase.in_(["active", "prologue", "drafting", "lobby"])
-                            )
-                        )
-                    ).scalars().all()
-                    return [MatchState.model_validate(r.state_json) for r in rows if r.state_json]
-            except Exception as exc:
-                logger.warning("list_active_matches PG query failed: %s", exc)
         return await super().list_active_matches()
 
     async def get_npc_state(

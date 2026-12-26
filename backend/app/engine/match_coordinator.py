@@ -105,7 +105,7 @@ class MatchCoordinator:
                                         await self._simulate_ai_rival_turn(m, pid, target_npc)
             except Exception as exc:
                 logger.warning("Deadline loop iteration failed: %s", exc)
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(2.0)
 
     async def _pick_strategic_ai_target(
         self, match: MatchState, ai_player_id: str
