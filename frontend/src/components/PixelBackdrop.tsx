@@ -15,34 +15,48 @@ export default function PixelBackdrop({ scene }: Props) {
     let raf = 0;
     let tick = 0;
 
-    const stars = Array.from({ length: 58 }, (_, i) => ({
-      x: (i * 83 + 17) % 480,
-      y: (i * 29 + 7) % 128,
-      phase: i * 0.7,
-      size: i % 5 === 0 ? 2 : 1,
+    const W = 640;
+    const H = 360;
+
+    const stars = Array.from({ length: 110 }, (_, i) => ({
+      x: (i * 97 + 19) % W,
+      y: (i * 37 + 7) % 185,
+      phase: i * 0.65,
+      size: i % 7 === 0 ? 2 : 1,
     }));
 
-    const embers = Array.from({ length: 24 }, (_, i) => ({
-      x: (i * 47 + 11) % 480,
-      y: (i * 31 + 20) % 270,
-      vy: 0.12 + (i % 4) * 0.05,
-      vx: ((i % 3) - 1) * 0.07,
+    const embers = Array.from({ length: 40 }, (_, i) => ({
+      x: (i * 53 + 13) % W,
+      y: (i * 41 + 25) % H,
+      vy: 0.14 + (i % 5) * 0.05,
+      vx: ((i % 3) - 1) * 0.08,
     }));
 
-    const drawPixelTorch = (ctx: CanvasRenderingContext2D, x: number, y: number, t: number) => {
-      ctx.fillStyle = "#5c3419";
-      ctx.fillRect(x - 1, y, 2, 7);
-      ctx.fillStyle = "#71717a";
-      ctx.fillRect(x - 2, y - 1, 4, 2);
-      const flick = Math.sin(t * 0.22 + x) * 1.2;
-      ctx.fillStyle = "rgba(251, 146, 60, 0.22)";
+    const drawPixelTorch = (
+      ctx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      t: number,
+      scale = 1
+    ) => {
+      const s = scale;
+      ctx.fillStyle = "#4a2a14";
+      ctx.fillRect(x - 1 * s, y, 2 * s, 9 * s);
+      ctx.fillStyle = "#52525b";
+      ctx.fillRect(x - 3 * s, y - 2 * s, 6 * s, 3 * s);
+      const flick = Math.sin(t * 0.22 + x) * 1.4;
+      const halo = ctx.createRadialGradient(x, y - 4 * s, 1, x, y - 4 * s, (22 + flick) * s);
+      halo.addColorStop(0, "rgba(253, 224, 71, 0.35)");
+      halo.addColorStop(0.45, "rgba(249, 115, 22, 0.16)");
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(x, y - 3, 14 + flick, 0, Math.PI * 2);
+      ctx.arc(x, y - 4 * s, (22 + flick) * s, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f97316";
-      ctx.fillRect(x - 2, y - 5, 4, 4);
+      ctx.fillStyle = "#ea580c";
+      ctx.fillRect(x - 2 * s, y - 6 * s, 4 * s, 4 * s);
       ctx.fillStyle = "#fde047";
-      ctx.fillRect(x - 1, y - 6 + (Math.round(flick) % 2), 2, 3);
+      ctx.fillRect(x - 1 * s, y - 7 * s + (Math.round(flick) % 2), 2 * s, 3 * s);
     };
 
     const render = () => {
@@ -52,377 +66,404 @@ export default function PixelBackdrop({ scene }: Props) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const W = 480;
-      const H = 270;
       ctx.imageSmoothingEnabled = false;
 
       if (scene === "citadel") {
-        // Rich twilight-to-amber-horizon sky gradient
-        const sky = ctx.createLinearGradient(0, 0, 0, 185);
-        sky.addColorStop(0, "#05040d");
-        sky.addColorStop(0.38, "#120c24");
-        sky.addColorStop(0.72, "#281633");
-        sky.addColorStop(1, "#4a2232");
+        // === 1. Dramatic Dusk-to-Starlight Sky ===
+        const sky = ctx.createLinearGradient(0, 0, 0, 248);
+        sky.addColorStop(0, "#05030c");
+        sky.addColorStop(0.32, "#130b26");
+        sky.addColorStop(0.62, "#2c1638");
+        sky.addColorStop(0.84, "#572137");
+        sky.addColorStop(1, "#853831");
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
 
-        // Soft volumetric moonlight & horizon glow
-        const moonGlow = ctx.createRadialGradient(392, 46, 4, 392, 46, 95);
-        moonGlow.addColorStop(0, "rgba(254, 243, 199, 0.28)");
-        moonGlow.addColorStop(0.4, "rgba(212, 175, 55, 0.1)");
-        moonGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = moonGlow;
-        ctx.fillRect(280, 0, 200, 160);
+        // Subtle diagonal Milky Way starlight band
+        for (let i = 0; i < 65; i++) {
+          const mx = (i * 11 + 40) % W;
+          const my = Math.max(8, Math.min(170, 145 - mx * 0.22 + ((i * 23) % 36) - 18));
+          ctx.fillStyle = "rgba(216, 180, 254, 0.14)";
+          ctx.fillRect(mx, Math.round(my), 2, 2);
+        }
 
-        // Twinkling multi-hue pixel stars
+        // Twinkling multi-hue stars
         for (let i = 0; i < stars.length; i++) {
           const s = stars[i];
-          const alpha = 0.25 + 0.7 * Math.abs(Math.sin(tick * 0.025 + s.phase));
+          const alpha = 0.2 + 0.75 * Math.abs(Math.sin(tick * 0.025 + s.phase));
           ctx.fillStyle =
-            i % 4 === 0
+            i % 5 === 0
               ? `rgba(186, 230, 253, ${alpha.toFixed(2)})`
-              : `rgba(254, 240, 195, ${alpha.toFixed(2)})`;
+              : i % 6 === 0
+                ? `rgba(253, 186, 116, ${alpha.toFixed(2)})`
+                : `rgba(254, 243, 199, ${alpha.toFixed(2)})`;
           ctx.fillRect(s.x, s.y, s.size, s.size);
         }
 
-        // Detailed pixel Moon with subtle craters
+        // === 2. Luminous Harvest Moon & Volumetric Halo ===
+        const moonX = 152;
+        const moonY = 74;
+        const mHalo = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 130);
+        mHalo.addColorStop(0, "rgba(254, 243, 199, 0.34)");
+        mHalo.addColorStop(0.35, "rgba(245, 158, 11, 0.14)");
+        mHalo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = mHalo;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 130, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = "#fef3c7";
         ctx.beginPath();
-        ctx.arc(392, 46, 15, 0, Math.PI * 2);
+        ctx.arc(moonX, moonY, 24, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#e7d39a";
-        ctx.fillRect(385, 40, 4, 3);
-        ctx.fillRect(395, 49, 5, 4);
-        ctx.fillRect(388, 52, 3, 2);
-        ctx.fillStyle = "#100b21";
-        ctx.beginPath();
-        ctx.arc(398, 41, 12, 0, Math.PI * 2);
-        ctx.fill();
+        // Moon craters
+        ctx.fillStyle = "#e6cfa0";
+        ctx.fillRect(moonX - 10, moonY - 8, 6, 5);
+        ctx.fillRect(moonX + 4, moonY + 5, 7, 6);
+        ctx.fillRect(moonX - 6, moonY + 9, 4, 3);
+        ctx.fillRect(moonX + 7, moonY - 10, 4, 4);
 
-        // Slowly drifting translucent night clouds
-        for (let c = 0; c < 4; c++) {
-          const cx = ((c * 135 + tick * (0.08 + c * 0.02)) % (W + 120)) - 60;
-          const cy = 28 + c * 18;
-          ctx.fillStyle = "rgba(38, 25, 56, 0.45)";
-          ctx.fillRect(Math.round(cx), cy, 56, 6);
-          ctx.fillRect(Math.round(cx) + 10, cy - 4, 34, 4);
+        // Drifting layered dusk clouds
+        for (let c = 0; c < 5; c++) {
+          const cx = ((c * 165 + tick * (0.09 + c * 0.015)) % (W + 160)) - 80;
+          const cy = 46 + c * 22;
+          ctx.fillStyle = "rgba(44, 23, 58, 0.45)";
+          ctx.fillRect(Math.round(cx), cy, 78, 7);
+          ctx.fillRect(Math.round(cx) + 14, cy - 5, 48, 5);
+          ctx.fillStyle = "rgba(245, 158, 11, 0.12)";
+          ctx.fillRect(Math.round(cx) + 4, cy + 6, 68, 2);
         }
 
-        // Far jagged mountain range with moonlit silver ridges
-        ctx.fillStyle = "#130d21";
+        // === 3. Far Jagged Mountain Range + Stone Aqueduct ===
+        ctx.fillStyle = "#160e26";
         ctx.beginPath();
-        ctx.moveTo(0, 178);
-        ctx.lineTo(48, 124);
-        ctx.lineTo(95, 148);
-        ctx.lineTo(155, 108);
-        ctx.lineTo(220, 146);
-        ctx.lineTo(290, 104);
-        ctx.lineTo(355, 142);
-        ctx.lineTo(415, 114);
-        ctx.lineTo(480, 154);
-        ctx.lineTo(480, 270);
-        ctx.lineTo(0, 270);
+        ctx.moveTo(0, 236);
+        ctx.lineTo(52, 160);
+        ctx.lineTo(108, 194);
+        ctx.lineTo(176, 140);
+        ctx.lineTo(244, 188);
+        ctx.lineTo(318, 136);
+        ctx.lineTo(395, 186);
+        ctx.lineTo(474, 144);
+        ctx.lineTo(558, 188);
+        ctx.lineTo(640, 152);
+        ctx.lineTo(640, 360);
+        ctx.lineTo(0, 360);
         ctx.closePath();
         ctx.fill();
 
-        // Moonlit ridge highlights
-        ctx.strokeStyle = "rgba(226, 232, 240, 0.16)";
-        ctx.lineWidth = 1;
+        // Warm dusk rim highlights on mountain ridges
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.22)";
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(48, 124);
-        ctx.lineTo(68, 134);
-        ctx.moveTo(155, 108);
-        ctx.lineTo(176, 122);
-        ctx.moveTo(290, 104);
-        ctx.lineTo(312, 118);
-        ctx.moveTo(415, 114);
-        ctx.lineTo(436, 128);
+        ctx.moveTo(176, 140);
+        ctx.lineTo(144, 166);
+        ctx.moveTo(318, 136);
+        ctx.lineTo(286, 164);
+        ctx.moveTo(474, 144);
+        ctx.lineTo(444, 168);
         ctx.stroke();
 
-        // Valley mist band behind the citadel
-        const mist = ctx.createLinearGradient(0, 142, 0, 184);
-        mist.addColorStop(0, "rgba(148, 163, 184, 0)");
-        mist.addColorStop(0.5, "rgba(148, 163, 184, 0.14)");
-        mist.addColorStop(1, "rgba(28, 18, 36, 0.35)");
-        ctx.fillStyle = mist;
-        ctx.fillRect(0, 142, W, 42);
+        // Distant stone aqueduct spanning the left valley
+        ctx.fillStyle = "#1d142c";
+        ctx.fillRect(0, 206, 140, 6);
+        for (let ax = 8; ax < 135; ax += 20) {
+          ctx.fillRect(ax, 212, 6, 26);
+        }
 
-        // Midground rolling hills & dense layered pine forest
-        ctx.fillStyle = "#0e0a17";
-        ctx.fillRect(0, 170, W, 100);
-        for (let tx = 4; tx < W; tx += 10) {
-          const th = 12 + ((tx * 13) % 14);
-          ctx.fillStyle = tx % 20 === 0 ? "#091712" : "#0c1f18";
+        // Valley mist
+        const mist = ctx.createLinearGradient(0, 196, 0, 248);
+        mist.addColorStop(0, "rgba(216, 180, 254, 0)");
+        mist.addColorStop(0.5, "rgba(216, 180, 254, 0.14)");
+        mist.addColorStop(1, "rgba(28, 16, 36, 0.45)");
+        ctx.fillStyle = mist;
+        ctx.fillRect(0, 196, W, 52);
+
+        // Midground dense pine forest
+        ctx.fillStyle = "#0e0916";
+        ctx.fillRect(0, 226, W, 134);
+        for (let tx = 2; tx < W; tx += 11) {
+          const th = 16 + ((tx * 17) % 18);
+          ctx.fillStyle = tx % 22 === 0 ? "#091813" : "#0c2119";
           ctx.beginPath();
-          ctx.moveTo(tx, 174);
-          ctx.lineTo(tx + 5, 174 - th);
-          ctx.lineTo(tx + 10, 174);
+          ctx.moveTo(tx, 234);
+          ctx.lineTo(tx + 5, 234 - th);
+          ctx.lineTo(tx + 11, 234);
           ctx.closePath();
           ctx.fill();
         }
 
-        // === ELDORIA ROYAL CITADEL (Detailed Stone Keep, Spires, Buttresses & Stained Glass) ===
-        const drawCitadelTower = (
+        // === 4. GRAND ELDORIA ROYAL CITADEL (Cover-Art Centerpiece) ===
+        const drawCoverTower = (
           x: number,
           y: number,
           w: number,
           h: number,
           spireH: number,
-          hasBanner: boolean
+          banner: boolean,
+          roofColor = "#4c1421"
         ) => {
-          // Main masonry body + moonlit right bevel
-          ctx.fillStyle = "#21192e";
+          // Masonry body + moonlight left rim + shadow right
+          ctx.fillStyle = "#221830";
           ctx.fillRect(x, y, w, h);
-          ctx.fillStyle = "#161021";
-          ctx.fillRect(x, y, 4, h);
-          ctx.fillStyle = "#312642";
-          ctx.fillRect(x + w - 4, y, 4, h);
+          ctx.fillStyle = "#37294a";
+          ctx.fillRect(x, y, 5, h);
+          ctx.fillStyle = "#150e20";
+          ctx.fillRect(x + w - 5, y, 5, h);
 
-          // Horizontal stone courses
-          ctx.fillStyle = "rgba(0,0,0,0.22)";
-          for (let sy = y + 12; sy < y + h; sy += 12) {
+          // Stone courses & buttress ribs
+          ctx.fillStyle = "rgba(0,0,0,0.24)";
+          for (let sy = y + 14; sy < y + h; sy += 14) {
             ctx.fillRect(x, sy, w, 1);
           }
 
-          // Crenellated battlements
-          ctx.fillStyle = "#2e243e";
-          ctx.fillRect(x - 2, y - 3, w + 4, 4);
-          for (let bx = x - 2; bx < x + w + 2; bx += 6) {
-            ctx.fillRect(bx, y - 7, 4, 4);
+          // Corbels & crenellated battlements
+          ctx.fillStyle = "#332645";
+          ctx.fillRect(x - 3, y - 4, w + 6, 5);
+          for (let bx = x - 3; bx < x + w + 2; bx += 7) {
+            ctx.fillRect(bx, y - 9, 4, 5);
           }
 
-          // Conical slate roof with moonlit highlight
+          // Conical slate spire with warm/moonlit highlight
           if (spireH > 0) {
-            ctx.fillStyle = "#45131f";
+            ctx.fillStyle = roofColor;
             ctx.beginPath();
-            ctx.moveTo(x - 3, y - 7);
-            ctx.lineTo(x + w / 2, y - 7 - spireH);
-            ctx.lineTo(x + w + 3, y - 7);
+            ctx.moveTo(x - 4, y - 9);
+            ctx.lineTo(x + w / 2, y - 9 - spireH);
+            ctx.lineTo(x + w + 4, y - 9);
             ctx.closePath();
             ctx.fill();
-            // Right moonlit roof slope
-            ctx.fillStyle = "#6b1d2e";
+            // Left moonlit slope
+            ctx.fillStyle = "rgba(253, 224, 71, 0.14)";
             ctx.beginPath();
-            ctx.moveTo(x + w / 2, y - 7 - spireH);
-            ctx.lineTo(x + w + 3, y - 7);
-            ctx.lineTo(x + w / 2 + 2, y - 7);
+            ctx.moveTo(x - 4, y - 9);
+            ctx.lineTo(x + w / 2, y - 9 - spireH);
+            ctx.lineTo(x + w / 2 - 2, y - 9);
             ctx.closePath();
             ctx.fill();
 
-            // Gold finial + fluttering heraldic pennant
+            // Golden finial + fluttering heraldic pennant
             ctx.fillStyle = "#f5d77f";
-            ctx.fillRect(x + w / 2, y - 12 - spireH, 1, 6);
-            if (hasBanner) {
+            ctx.fillRect(x + w / 2, y - 16 - spireH, 2, 7);
+            if (banner) {
               const wave = Math.sin(tick * 0.1 + x) > 0 ? 1 : 0;
               ctx.fillStyle = "#991b1b";
-              ctx.fillRect(x + w / 2 + 1, y - 12 - spireH + wave, 9, 3);
+              ctx.fillRect(x + w / 2 + 2, y - 16 - spireH + wave, 12, 4);
               ctx.fillStyle = "#f5d77f";
-              ctx.fillRect(x + w / 2 + 3, y - 11 - spireH + wave, 3, 1);
+              ctx.fillRect(x + w / 2 + 4, y - 15 - spireH + wave, 4, 2);
             }
           }
 
-          // Glowing arched windows
-          for (let wy = y + 12; wy < y + h - 16; wy += 18) {
-            const wx = x + Math.floor(w / 2) - 2;
-            ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
-            ctx.fillRect(wx - 2, wy - 2, 8, 10);
+          // Warm glowing arched lancet windows
+          for (let wy = y + 14; wy < y + h - 18; wy += 22) {
+            const wx = x + Math.floor(w / 2) - 3;
+            ctx.fillStyle = "rgba(251, 191, 36, 0.24)";
+            ctx.fillRect(wx - 2, wy - 2, 10, 12);
             ctx.fillStyle = "#fde047";
-            ctx.fillRect(wx, wy, 4, 6);
+            ctx.fillRect(wx, wy, 6, 8);
           }
         };
 
-        // Flanking outer towers & grand central keep
-        drawCitadelTower(104, 114, 24, 68, 20, false);
-        drawCitadelTower(132, 98, 28, 84, 26, true);
-        drawCitadelTower(164, 86, 32, 96, 28, false);
-        drawCitadelTower(200, 68, 52, 114, 40, true); // Grand Sovereign Keep
-        drawCitadelTower(256, 86, 32, 96, 28, false);
-        drawCitadelTower(292, 98, 28, 84, 26, true);
-        drawCitadelTower(324, 114, 24, 68, 20, false);
+        // Positioned around x=110..390 so it stands proudly in full view on the left/center-left!
+        drawCoverTower(82, 152, 26, 92, 26, false);
+        drawCoverTower(114, 130, 32, 114, 34, true);
+        drawCoverTower(152, 112, 38, 132, 38, false);
+        drawCoverTower(196, 84, 64, 160, 56, true, "#5b1525"); // Grand Sovereign Keep
+        drawCoverTower(266, 112, 38, 132, 38, false);
+        drawCoverTower(310, 130, 32, 114, 34, true);
+        drawCoverTower(348, 152, 26, 92, 26, false);
 
-        // Rose stained-glass window in the Grand Sovereign Keep
-        ctx.fillStyle = "#0f0a18";
+        // Grand Rose Stained-Glass Cathedral Window on Sovereign Keep
+        ctx.fillStyle = "#0e0816";
         ctx.beginPath();
-        ctx.arc(226, 98, 9, 0, Math.PI * 2);
+        ctx.arc(228, 124, 13, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "rgba(245, 215, 127, 0.75)";
+        ctx.fillStyle = "rgba(250, 204, 21, 0.85)";
         ctx.beginPath();
-        ctx.arc(226, 98, 6, 0, Math.PI * 2);
+        ctx.arc(228, 124, 9, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#991b1b";
-        ctx.fillRect(225, 92, 2, 12);
-        ctx.fillRect(220, 97, 12, 2);
+        ctx.fillRect(227, 115, 2, 18);
+        ctx.fillRect(219, 123, 18, 2);
 
-        // Curtain wall & hanging crimson banners
-        ctx.fillStyle = "#1b1426";
-        ctx.fillRect(128, 136, 196, 46);
-        for (const bx of [150, 180, 272, 302]) {
+        // Curtain wall, arched colonnade & hanging royal crimson banners
+        ctx.fillStyle = "#1b1326";
+        ctx.fillRect(108, 184, 240, 60);
+        for (const bx of [130, 168, 278, 316]) {
           ctx.fillStyle = "#7f1d1d";
-          ctx.fillRect(bx, 140, 8, 20);
+          ctx.fillRect(bx, 188, 10, 26);
           ctx.fillStyle = "#d4af37";
-          ctx.fillRect(bx, 140, 8, 2);
-          ctx.fillRect(bx + 2, 146, 4, 4);
+          ctx.fillRect(bx, 188, 10, 2);
+          ctx.fillRect(bx + 3, 196, 4, 5);
         }
 
         // Arched Gatehouse & Portcullis with warm golden light spilling out
-        ctx.fillStyle = "#2b2138";
-        ctx.fillRect(208, 138, 36, 44);
+        ctx.fillStyle = "#2b2038";
+        ctx.fillRect(206, 186, 44, 58);
         ctx.fillStyle = "#f59e0b";
         ctx.beginPath();
-        ctx.arc(226, 162, 11, Math.PI, 0);
-        ctx.lineTo(237, 182);
-        ctx.lineTo(215, 182);
+        ctx.arc(228, 216, 14, Math.PI, 0);
+        ctx.lineTo(242, 244);
+        ctx.lineTo(214, 244);
         ctx.closePath();
         ctx.fill();
-        // Portcullis iron grate
         ctx.fillStyle = "#1c1917";
-        for (let gx = 217; gx <= 235; gx += 4) {
-          ctx.fillRect(gx, 154, 1, 14);
+        for (let gx = 216; gx <= 240; gx += 5) {
+          ctx.fillRect(gx, 206, 1, 18);
         }
-        ctx.fillRect(215, 160, 22, 1);
+        ctx.fillRect(214, 214, 28, 1);
 
-        // Shimmering Moat with rippling tower & moonlight reflections
-        const moatGrad = ctx.createLinearGradient(0, 182, 0, 214);
-        moatGrad.addColorStop(0, "#080f1d");
-        moatGrad.addColorStop(1, "#0d172b");
+        // === 5. Shimmering Moat & Rippling Reflections ===
+        const moatGrad = ctx.createLinearGradient(0, 244, 0, 286);
+        moatGrad.addColorStop(0, "#080e1c");
+        moatGrad.addColorStop(1, "#0f1a30");
         ctx.fillStyle = moatGrad;
-        ctx.fillRect(0, 182, W, 32);
+        ctx.fillRect(0, 244, W, 42);
 
-        for (let ry = 184; ry < 212; ry += 3) {
-          const wave = Math.round(Math.sin(tick * 0.06 + ry * 0.5) * 3);
-          ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
-          ctx.fillRect(214 + wave, ry, 24, 1);
-          ctx.fillStyle = "rgba(254, 243, 199, 0.16)";
-          ctx.fillRect(384 + wave, ry, 14, 1);
+        for (let ry = 246; ry < 284; ry += 3) {
+          const wave = Math.round(Math.sin(tick * 0.06 + ry * 0.45) * 3);
+          ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+          ctx.fillRect(212 + wave, ry, 32, 1);
+          ctx.fillStyle = "rgba(254, 243, 199, 0.18)";
+          ctx.fillRect(142 + wave, ry, 20, 1);
         }
 
-        // Foreground Stone Courtyard, Bridge & Parapet
-        ctx.fillStyle = "#1a1421";
-        ctx.fillRect(0, 214, W, 56);
-        // Stone drawbridge over moat
-        ctx.fillStyle = "#2d2336";
-        ctx.fillRect(204, 182, 44, 34);
-        ctx.fillStyle = "#453752";
-        ctx.fillRect(204, 182, 4, 34);
-        ctx.fillRect(244, 182, 4, 34);
+        // === 6. Foreground Stone Causeway, Parapet, Trees & Sentinels ===
+        ctx.fillStyle = "#191321";
+        ctx.fillRect(0, 286, W, 74);
 
-        // Cobblestone pattern
-        for (let cy = 216; cy < 270; cy += 8) {
-          for (let cx = (cy % 16 === 0 ? 0 : 8); cx < W; cx += 18) {
-            ctx.fillStyle = (cx + cy) % 3 === 0 ? "#241c2d" : "#15101b";
-            ctx.fillRect(cx, cy, 15, 6);
+        // Stone drawbridge over moat
+        ctx.fillStyle = "#2d2238";
+        ctx.fillRect(202, 244, 52, 46);
+        ctx.fillStyle = "#483859";
+        ctx.fillRect(202, 244, 5, 46);
+        ctx.fillRect(249, 244, 5, 46);
+
+        // Cobblestones
+        for (let cy = 288; cy < 360; cy += 9) {
+          for (let cx = (cy % 18 === 0 ? 0 : 10); cx < W; cx += 22) {
+            ctx.fillStyle = (cx + cy) % 3 === 0 ? "#241b2e" : "#140f1a";
+            ctx.fillRect(cx, cy, 18, 7);
           }
         }
 
-        // Twin sentinel silhouettes flanking the bridge
-        for (const sx of [194, 256]) {
-          ctx.fillStyle = "#09070d";
-          ctx.fillRect(sx - 2, 198, 5, 16);
-          ctx.fillRect(sx - 1, 194, 3, 4);
-          // Halberd
-          ctx.fillStyle = "#94a3b8";
-          ctx.fillRect(sx + 4, 186, 1, 28);
-          ctx.fillRect(sx + 3, 186, 3, 4);
+        // Foreground Stone Parapet along moat edge
+        ctx.fillStyle = "#251c30";
+        ctx.fillRect(0, 280, 196, 8);
+        ctx.fillRect(260, 280, 380, 8);
+        for (let mx = 0; mx < 190; mx += 16) {
+          ctx.fillRect(mx, 275, 10, 5);
+        }
+        for (let mx = 266; mx < W; mx += 16) {
+          ctx.fillRect(mx, 275, 10, 5);
         }
 
-        // Foreground iron braziers with flickering fire
-        drawPixelTorch(ctx, 44, 216, tick);
-        drawPixelTorch(ctx, 132, 222, tick + 5);
-        drawPixelTorch(ctx, 348, 222, tick + 9);
-        drawPixelTorch(ctx, 436, 216, tick + 13);
+        // Ancient gnarled oak tree silhouettes framing far left & far right edges
+        ctx.fillStyle = "#08050c";
+        ctx.fillRect(0, 120, 22, 240);
+        ctx.beginPath();
+        ctx.arc(18, 126, 42, 0, Math.PI * 2);
+        ctx.arc(46, 146, 28, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin Royal Sentinels flanking the drawbridge
+        for (const sx of [190, 266]) {
+          ctx.fillStyle = "#09070d";
+          ctx.fillRect(sx - 3, 262, 6, 20);
+          ctx.fillRect(sx - 2, 256, 4, 6);
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillRect(sx + 5, 246, 1, 36);
+          ctx.fillRect(sx + 4, 246, 3, 5);
+        }
+
+        // Foreground iron braziers
+        drawPixelTorch(ctx, 56, 284, tick, 1.2);
+        drawPixelTorch(ctx, 168, 286, tick + 5, 1.1);
+        drawPixelTorch(ctx, 288, 286, tick + 9, 1.1);
+        drawPixelTorch(ctx, 590, 284, tick + 13, 1.2);
       } else if (scene === "throne_hall") {
-        // Grand Throne Hall pixel backdrop
+        // Grand Throne Hall pixel backdrop (640x360)
         const bg = ctx.createLinearGradient(0, 0, 0, H);
         bg.addColorStop(0, "#120a16");
         bg.addColorStop(1, "#221322");
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, W, H);
 
-        // Stone wall blocks
         ctx.fillStyle = "#1c1321";
-        ctx.fillRect(0, 0, W, 165);
+        ctx.fillRect(0, 0, W, 220);
         ctx.strokeStyle = "rgba(255,255,255,0.03)";
-        for (let y = 0; y < 165; y += 16) {
-          for (let x = (y % 32 === 0 ? 0 : 16); x < W; x += 32) {
-            ctx.strokeRect(x, y, 32, 16);
+        for (let y = 0; y < 220; y += 20) {
+          for (let x = (y % 40 === 0 ? 0 : 20); x < W; x += 40) {
+            ctx.strokeRect(x, y, 40, 20);
           }
         }
 
-        // Tall arched stained-glass windows
-        for (const wx of [70, 150, 330, 410]) {
+        for (const wx of [90, 195, 445, 550]) {
           ctx.fillStyle = "#2b1d36";
-          ctx.fillRect(wx - 14, 34, 28, 86);
+          ctx.fillRect(wx - 18, 46, 36, 114);
           ctx.beginPath();
-          ctx.arc(wx, 34, 14, Math.PI, 0);
+          ctx.arc(wx, 46, 18, Math.PI, 0);
           ctx.fill();
-          ctx.fillStyle = wx < 240 ? "rgba(212, 175, 55, 0.25)" : "rgba(96, 165, 250, 0.22)";
-          ctx.fillRect(wx - 10, 38, 20, 78);
+          ctx.fillStyle = wx < 320 ? "rgba(212, 175, 55, 0.25)" : "rgba(96, 165, 250, 0.22)";
+          ctx.fillRect(wx - 13, 50, 26, 104);
           ctx.fillStyle = "rgba(251, 191, 36, 0.06)";
           ctx.beginPath();
-          ctx.moveTo(wx - 10, 116);
-          ctx.lineTo(wx + 10, 116);
-          ctx.lineTo(wx + 28, 210);
-          ctx.lineTo(wx - 28, 210);
+          ctx.moveTo(wx - 13, 154);
+          ctx.lineTo(wx + 13, 154);
+          ctx.lineTo(wx + 38, 280);
+          ctx.lineTo(wx - 38, 280);
           ctx.closePath();
           ctx.fill();
         }
 
-        // Checkered marble floor
-        for (let y = 165; y < H; y += 16) {
-          for (let x = 0; x < W; x += 24) {
-            const even = (x / 24 + Math.floor((y - 165) / 16)) % 2 === 0;
+        for (let y = 220; y < H; y += 20) {
+          for (let x = 0; x < W; x += 32) {
+            const even = (x / 32 + Math.floor((y - 220) / 20)) % 2 === 0;
             ctx.fillStyle = even ? "#241826" : "#1a101c";
-            ctx.fillRect(x, y, 24, 16);
+            ctx.fillRect(x, y, 32, 20);
           }
         }
 
-        // Crimson royal carpet
         ctx.fillStyle = "#5c121b";
-        ctx.fillRect(196, 165, 88, 105);
+        ctx.fillRect(262, 220, 116, 140);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(196, 165, 2, 105);
-        ctx.fillRect(282, 165, 2, 105);
+        ctx.fillRect(262, 220, 3, 140);
+        ctx.fillRect(375, 220, 3, 140);
 
-        // Dais & Golden King's Throne
         ctx.fillStyle = "#362738";
-        ctx.fillRect(204, 144, 72, 22);
+        ctx.fillRect(272, 192, 96, 28);
         ctx.fillStyle = "#b48a24";
-        ctx.fillRect(228, 106, 24, 40);
+        ctx.fillRect(304, 140, 32, 52);
         ctx.fillStyle = "#7a1c24";
-        ctx.fillRect(232, 114, 16, 24);
+        ctx.fillRect(310, 150, 20, 32);
         ctx.fillStyle = "#f5d77f";
-        ctx.fillRect(236, 102, 8, 4);
+        ctx.fillRect(315, 134, 10, 6);
 
-        // Wall torches
-        for (const tx of [30, 110, 200, 280, 370, 450]) {
-          drawPixelTorch(ctx, tx, 95, tick);
+        for (const tx of [40, 142, 268, 372, 498, 600]) {
+          drawPixelTorch(ctx, tx, 126, tick);
         }
       } else {
-        // War Table / Candlelit Royal Chamber
         const bg = ctx.createLinearGradient(0, 0, 0, H);
         bg.addColorStop(0, "#120c14");
         bg.addColorStop(1, "#221614");
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, W, H);
 
-        // Wood wainscoting & stone arches
         ctx.fillStyle = "#261812";
-        ctx.fillRect(0, 140, W, 130);
+        ctx.fillRect(0, 188, W, 172);
         ctx.fillStyle = "#362218";
-        ctx.fillRect(0, 138, W, 4);
+        ctx.fillRect(0, 185, W, 5);
 
-        // Candlelight glow pools
-        drawPixelTorch(ctx, 46, 86, tick);
-        drawPixelTorch(ctx, 434, 86, tick);
+        drawPixelTorch(ctx, 60, 114, tick);
+        drawPixelTorch(ctx, 580, 114, tick);
       }
 
-      // Floating golden dust motes / fireflies
       for (const p of embers) {
         p.x = (p.x + p.vx + W) % W;
         p.y = (p.y - p.vy + H) % H;
         ctx.fillStyle =
-          scene === "citadel" ? "rgba(253, 224, 71, 0.45)" : "rgba(245, 215, 127, 0.35)";
-        ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+          scene === "citadel" ? "rgba(253, 224, 71, 0.5)" : "rgba(245, 215, 127, 0.35)";
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 1.5, 1.5);
       }
 
       raf = requestAnimationFrame(render);
@@ -435,8 +476,8 @@ export default function PixelBackdrop({ scene }: Props) {
   return (
     <canvas
       ref={canvasRef}
-      width={480}
-      height={270}
+      width={640}
+      height={360}
       style={{ imageRendering: "pixelated" }}
       className="pointer-events-none fixed inset-0 -z-10 h-full w-full object-cover"
     />
