@@ -27,18 +27,12 @@ export default function HomePage() {
   const [aiFallbackActive, setAiFallbackActive] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
-  const pendingLocRef = useRef<{ target: PlayerSafeSnapshot["player"]["current_location"]; expiresAt: number } | null>(null);
+  const moveSeqRef = useRef(0);
+  const ackedSeqRef = useRef(0);
+  const latestTargetLocRef = useRef<PlayerSafeSnapshot["player"]["current_location"] | null>(null);
 
   const handleOptimisticUpdate = useCallback((snap: PlayerSafeSnapshot) => {
-    setSnapshot((prev) => {
-      if (prev && snap.player.current_location !== prev.player.current_location) {
-        pendingLocRef.current = {
-          target: snap.player.current_location,
-          expiresAt: Date.now() + 3000,
-        };
-      }
-      return snap;
-    });
+    setSnapshot(snap);
   }, []);
 
   const handleJoined = (auth: AuthMatchResponse) => {
@@ -117,13 +111,12 @@ export default function HomePage() {
 
         if (msg.type === "state_snapshot") {
           const incoming = msg.payload as PlayerSafeSnapshot;
-          const pending = pendingLocRef.current;
-          if (pending && Date.now() < pending.expiresAt && incoming.player.current_location !== pending.target) {
+          if (ackedSeqRef.current < moveSeqRef.current && latestTargetLocRef.current) {
             setSnapshot((prev) =>
               prev
                 ? {
                     ...incoming,
-                    player: { ...incoming.player, current_location: prev.player.current_location },
+                    player: { ...incoming.player, current_location: latestTargetLocRef.current! },
                     npcs_here: prev.npcs_here,
                   }
                 : incoming
@@ -134,16 +127,19 @@ export default function HomePage() {
         } else if (msg.type === "match_phase_changed" || msg.type === "match_started") {
           api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "location_changed") {
-          const { location, npcs_here } = msg.payload as {
+          const { location, npcs_here, client_seq } = msg.payload as {
             location: PlayerSafeSnapshot["player"]["current_location"];
             npcs_here?: PlayerSafeSnapshot["npcs_here"];
+            client_seq?: number | null;
           };
-          const pending = pendingLocRef.current;
-          if (pending && Date.now() < pending.expiresAt) {
-            if (location !== pending.target) {
+          if (typeof client_seq === "number") {
+            if (client_seq < moveSeqRef.current) {
               return;
             }
-            pendingLocRef.current = null;
+            ackedSeqRef.current = Math.max(ackedSeqRef.current, client_seq);
+            latestTargetLocRef.current = null;
+          } else if (ackedSeqRef.current < moveSeqRef.current && latestTargetLocRef.current && location !== latestTargetLocRef.current) {
+            return;
           }
           setSnapshot((prev) =>
             prev
@@ -256,6 +252,12 @@ export default function HomePage() {
   const sendWsMessage = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
+      if (payload.type === "move_location" && typeof payload.location === "string") {
+        moveSeqRef.current += 1;
+        latestTargetLocRef.current = payload.location as PlayerSafeSnapshot["player"]["current_location"];
+        ws.send(JSON.stringify({ ...payload, client_seq: moveSeqRef.current }));
+        return true;
+      }
       ws.send(JSON.stringify(payload));
       return true;
     }

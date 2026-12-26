@@ -358,7 +358,9 @@ async def match_websocket(
                 )
             elif msg.type == "move_location" and msg.location is not None:
                 try:
-                    await coordinator.move_player(match_id, player.player_id, msg.location)
+                    await coordinator.move_player(
+                        match_id, player.player_id, msg.location, client_seq=msg.client_seq
+                    )
                 except ValueError as exc:
                     await websocket.send_text(
                         json.dumps({"type": "error", "payload": {"message": str(exc)}})

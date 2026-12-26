@@ -294,6 +294,7 @@ class WSIncomingMessage(BaseModel):
     pos_x: Optional[float] = None
     pos_y: Optional[float] = None
     last_event_id: Optional[str] = None
+    client_seq: Optional[int] = None
 
 
 # === REST API Requests ===

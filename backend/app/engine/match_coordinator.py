@@ -443,7 +443,11 @@ class MatchCoordinator:
         return await self.finalise_match(match_id)
 
     async def move_player(
-        self, match_id: str, player_id: str, location: LocationId
+        self,
+        match_id: str,
+        player_id: str,
+        location: LocationId,
+        client_seq: Optional[int] = None,
     ) -> MatchState:
         match = await self.store.get_match(match_id)
         if not match or player_id not in match.players:
@@ -493,6 +497,7 @@ class MatchCoordinator:
                     "npcs_present": [n.value for n in LOCATION_NPCS[location]],
                     "npcs_here": npcs_here,
                     "rowan_present": match.rowan_location == location,
+                    "client_seq": client_seq,
                 },
             )
 
