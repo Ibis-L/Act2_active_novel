@@ -127,6 +127,7 @@ export default function CastleCourtScreen({
   const [concluding, setConcluding] = useState(false);
   const [muted, setMuted] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const doorSeqRef = useRef(0);
 
   useEffect(() => {
     setRemaining(snapshot.remaining_seconds);
@@ -193,6 +194,8 @@ export default function CastleCourtScreen({
   const handleEnterDoor = useCallback(
     async (loc: LocationId) => {
       if (loc === snapshot.player.current_location) return;
+      doorSeqRef.current += 1;
+      const mySeq = doorSeqRef.current;
       soundEngine.playDoorTransition();
       // Optimistically switch chamber immediately so door transitions feel instant
       onUpdated({
@@ -203,7 +206,9 @@ export default function CastleCourtScreen({
       const sent = onSendWsMessage({ type: "move_location", location: loc });
       if (!sent) {
         const updated = await api.moveLocation(snapshot.match_id, token, loc);
-        onUpdated(updated);
+        if (mySeq === doorSeqRef.current) {
+          onUpdated(updated);
+        }
       }
     },
     [snapshot, token, onSendWsMessage, onUpdated]

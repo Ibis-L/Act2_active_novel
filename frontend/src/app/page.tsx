@@ -125,7 +125,24 @@ export default function HomePage() {
             setSnapshot(incoming);
           }
         } else if (msg.type === "match_phase_changed" || msg.type === "match_started") {
-          api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
+          api
+            .getMatch(matchId, token)
+            .then((incoming) => {
+              if (ackedSeqRef.current < moveSeqRef.current && latestTargetLocRef.current) {
+                setSnapshot((prev) =>
+                  prev
+                    ? {
+                        ...incoming,
+                        player: { ...incoming.player, current_location: latestTargetLocRef.current! },
+                        npcs_here: prev.npcs_here,
+                      }
+                    : incoming
+                );
+              } else {
+                setSnapshot(incoming);
+              }
+            })
+            .catch(() => {});
         } else if (msg.type === "location_changed") {
           const { location, npcs_here, client_seq } = msg.payload as {
             location: PlayerSafeSnapshot["player"]["current_location"];
