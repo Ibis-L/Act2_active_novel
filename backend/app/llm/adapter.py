@@ -62,8 +62,11 @@ class LLMAdapter:
         if override:
             return override
         provider = self.settings.llm_provider.lower()
-        if provider == "groq" and task in ("evaluation", "guardrail", "summarisation"):
-            return "llama-3.1-8b-instant"
+        if provider == "groq":
+            if task in ("evaluation", "guardrail", "summarisation"):
+                return "llama-3.1-8b-instant"
+            if self.settings.groq_model in ("openai/gpt-oss-20b", ""):
+                return "llama-3.1-8b-instant"
         return {
             "groq": self.settings.groq_model,
             "gemini": self.settings.gemini_model,
@@ -354,6 +357,8 @@ class LLMAdapter:
                         self._key_invalid[provider] = True
                     raise RuntimeError(f"{provider} returned 401")
                 resp.raise_for_status()
+                buf: List[str] = []
+                buf_len = 0
                 async for line in resp.aiter_lines():
                     if not line.startswith("data: "):
                         continue
@@ -365,9 +370,16 @@ class LLMAdapter:
                         delta = chunk_json["choices"][0]["delta"].get("content", "")
                         if delta:
                             full_text.append(delta)
-                            await on_token(delta)
+                            buf.append(delta)
+                            buf_len += len(delta)
+                            if buf_len >= 20 or any(p in delta for p in (".", "!", "?", "\n")):
+                                await on_token("".join(buf))
+                                buf.clear()
+                                buf_len = 0
                     except Exception:
                         continue
+                if buf:
+                    await on_token("".join(buf))
         return "".join(full_text).strip()
 
     async def generate_structured_dialogue(
@@ -554,7 +566,7 @@ class LLMAdapter:
                     task="evaluation",
                     json_mode=True,
                     temperature=0.0,
-                    max_tokens=150,
+                    max_tokens=120,
                     groq_api_key_override=groq_api_key_override,
                 )
                 return InterviewEvalResult.model_validate(self._extract_json(raw))
@@ -668,7 +680,7 @@ class LLMAdapter:
                     task="dialogue",
                     json_mode=False,
                     temperature=0.6,
-                    max_tokens=260,
+                    max_tokens=200,
                     groq_api_key_override=groq_api_key_override,
                 )
                 if raw.strip():
@@ -702,10 +714,12 @@ class LLMAdapter:
     @staticmethod
     async def _stream_text(text: str, on_token: Callable[[str], Awaitable[None]]) -> None:
         words = text.split(" ")
-        for idx, word in enumerate(words):
-            chunk = word if idx == 0 else f" {word}"
+        for idx in range(0, len(words), 6):
+            chunk = " ".join(words[idx : idx + 6])
+            if idx > 0:
+                chunk = " " + chunk
             await on_token(chunk)
-            await asyncio.sleep(0.012)
+            await asyncio.sleep(0)
 
     @staticmethod
     def _smart_fallback_dialogue(

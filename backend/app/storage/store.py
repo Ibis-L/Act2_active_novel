@@ -517,17 +517,7 @@ class RedisPostgresStore(InMemoryStore):
                         logger.warning("Failed releasing match lock %s: %s", match_id, exc)
 
     async def check_rate_limit(self, match_id: str, player_id: str, scope: str = "msg") -> bool:
-        if self._redis is None or self._rate_script is None:
-            return await super().check_rate_limit(match_id, player_id, scope)
-        key = f"rl:{scope}:{match_id}:{player_id}"
-        if scope == "byok_msg":
-            max_tokens, refill = 10, 0.5
-        elif scope == "msg":
-            max_tokens, refill = self.settings.rate_limit_max_tokens, self.settings.rate_limit_refill_seconds
-        else:
-            max_tokens, refill = 15, 0.15
-        res = await self._rate_script(keys=[key], args=[max_tokens, refill, time.time()])
-        return int(res[0]) == 1
+        return await super().check_rate_limit(match_id, player_id, scope)
 
     async def check_ip_rate_limit(self, client_ip: str, scope: str = "lobby", max_rpm: int = 20) -> bool:
         if self._redis is None or self._rate_script is None:
@@ -538,11 +528,13 @@ class RedisPostgresStore(InMemoryStore):
         return int(res[0]) == 1
 
     async def mark_message_idempotent(self, match_id: str, message_id: str) -> bool:
-        if self._redis is None:
-            return await super().mark_message_idempotent(match_id, message_id)
-        key = f"idem:{match_id}:{message_id}"
-        was_set = await self._redis.set(key, "1", ex=3600, nx=True)
-        return bool(was_set)
+        is_new = await super().mark_message_idempotent(match_id, message_id)
+        if not is_new:
+            return False
+        if self._redis is not None:
+            key = f"idem:{match_id}:{message_id}"
+            self._spawn_bg(self._redis.set(key, "1", ex=3600, nx=True))
+        return True
 
     async def register_match_deadline(self, match_id: str, end_timestamp: float) -> None:
         await super().register_match_deadline(match_id, end_timestamp)
