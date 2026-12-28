@@ -199,7 +199,7 @@ export default function CastleCourtScreen({
     setSpeakOpen(true);
   }, [selectedNpcId]);
 
-  // Fast ~155 words/sec frontend typewriter reveal for newly arrived NPC replies (zero backend latency!)
+  // Natural ~15 words/sec frontend typewriter reveal for newly arrived NPC replies (zero backend latency!)
   const latestMsg = currentChat.length > 0 ? currentChat[currentChat.length - 1] : null;
   useEffect(() => {
     if (!latestMsg || latestMsg.role !== "npc") {
@@ -217,7 +217,7 @@ export default function CastleCourtScreen({
     }
     setTypedWordsCount(1);
     const start = performance.now();
-    const wordsPerMs = 155 / 1000; // ~155 words per second
+    const wordsPerMs = 15 / 1000; // ~15 words per second natural speaking pace
     let raf = 0;
     const step = (now: number) => {
       const count = Math.min(words.length, Math.max(1, Math.floor((now - start) * wordsPerMs) + 1));
