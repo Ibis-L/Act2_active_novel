@@ -638,7 +638,13 @@ class LLMAdapter:
     ) -> str:
         """Generate in-character reaction to the candidate's answer + transition to next question or verdict."""
         provider = self.settings.llm_provider.lower()
-        if outcome == "terminated_hostile":
+        if outcome == "start" and next_question_prompt:
+            directive = (
+                f"Respond naturally in 1 brief sentence to what the candidate just said, "
+                f"then smoothly weave in this question to test them:\n\"{next_question_prompt}\"\n"
+                "NEVER use the modern word 'interview', and NEVER repeat anything you said earlier."
+            )
+        elif outcome == "terminated_hostile":
             directive = (
                 f"The candidate's answer was {eval_result.answer_quality} ({eval_result.critique_reason}). "
                 "Their standing has fallen below -5. End this audience immediately with cold, "
@@ -692,7 +698,9 @@ class LLMAdapter:
                 pass
 
         # Deterministic in-character reaction fallback
-        if outcome == "terminated_hostile":
+        if outcome == "start" and next_question_prompt:
+            reply = f"A fair point, Your Highness. Tell me then: {next_question_prompt}"
+        elif outcome == "terminated_hostile":
             reply = "Enough! You have proven yourself unfit for Eldoria's crown. Leave my chamber at once."
         elif outcome == "won_over":
             reply = "Well spoken, Your Highness. You have earned my full support—I need hear no more from your rival."

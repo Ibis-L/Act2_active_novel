@@ -532,12 +532,18 @@ def pre_interview_weight(npc_id: NpcId) -> float:
 
 
 def should_start_interview(npc_id: NpcId, player_text: str, pre_turns: int) -> bool:
-    """Determine whether the formal interview begins on this turn."""
+    """Determine whether the formal interview begins on this turn.
+
+    Casual greetings/small talk on turn 0 always stay in natural conversation first.
+    Initiative-taking NPCs (Darius, Aldric, Seraphina) pivot to testing after 1 exchange;
+    patient NPCs wait for explicit succession topics or 2+ exchanges.
+    """
     lower = player_text.lower()
     if any(kw in lower for kw in _INTERVIEW_TRIGGER_KEYWORDS):
         return True
-    # Direct/impatient officials initiate the interview themselves right away or after 1 exchange
-    if npc_id in (NpcId.DARIUS, NpcId.ALDRIC, NpcId.CASSIAN) and pre_turns >= 1:
+    if pre_turns == 0:
+        return False
+    if npc_id in (NpcId.DARIUS, NpcId.ALDRIC, NpcId.SERAPHINA) and pre_turns >= 1:
         return True
     if pre_turns >= 2:
         return True

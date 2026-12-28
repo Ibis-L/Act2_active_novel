@@ -610,108 +610,112 @@ export default function CastleCanvas({
 
       const W = 960;
       const H = 540;
+      ctx.save();
+      ctx.scale(1.5, 1.5);
+      ctx.imageSmoothingEnabled = false;
 
       // === 1. Grand Palace Chamber Backdrops ===
       if (location === "throne_room") {
         const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, "#160d18");
-        grad.addColorStop(1, "#2a1826");
+        grad.addColorStop(0, "#140b18");
+        grad.addColorStop(1, "#2a1726");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Checkered inlaid marble floor
-        for (let gy = 122; gy < H; gy += 38) {
+        // Checkered inlaid marble floor (shifted down below dais)
+        for (let gy = 178; gy < H; gy += 36) {
           for (let gx = 0; gx < W; gx += 48) {
-            const even = ((gx / 48) + Math.floor((gy - 122) / 38)) % 2 === 0;
+            const even = ((gx / 48) + Math.floor((gy - 178) / 36)) % 2 === 0;
             ctx.fillStyle = even ? "#281b28" : "#201420";
-            ctx.fillRect(gx, gy, 48, 38);
+            ctx.fillRect(gx, gy, 48, 36);
           }
         }
 
         // Stained-Glass Windows & Colored Light Shafts
-        drawStainedGlass(ctx, 210, 14, "rgba(212, 175, 55, 0.45)");
-        drawStainedGlass(ctx, 750, 14, "rgba(185, 28, 28, 0.45)");
+        drawStainedGlass(ctx, 210, 68, "rgba(212, 175, 55, 0.45)");
+        drawStainedGlass(ctx, 750, 68, "rgba(185, 28, 28, 0.45)");
         ctx.fillStyle = "rgba(245, 215, 127, 0.06)";
         ctx.beginPath();
-        ctx.moveTo(185, 98);
-        ctx.lineTo(235, 98);
+        ctx.moveTo(185, 152);
+        ctx.lineTo(235, 152);
         ctx.lineTo(310, H);
         ctx.lineTo(140, H);
         ctx.fill();
 
         // Marble Columns flanking the hall
-        drawMarbleColumn(ctx, 130, 16, 114);
-        drawMarbleColumn(ctx, 320, 16, 114);
-        drawMarbleColumn(ctx, 640, 16, 114);
-        drawMarbleColumn(ctx, 830, 16, 114);
+        drawMarbleColumn(ctx, 130, 68, 114);
+        drawMarbleColumn(ctx, 320, 68, 114);
+        drawMarbleColumn(ctx, 640, 68, 114);
+        drawMarbleColumn(ctx, 830, 68, 114);
 
         // Crimson Royal Carpet with gold filigree
         ctx.fillStyle = "#6e141d";
-        ctx.fillRect(405, 122, 150, H - 122);
+        ctx.fillRect(405, 194, 150, H - 194);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(405, 122, 4, H - 122);
-        ctx.fillRect(551, 122, 4, H - 122);
+        ctx.fillRect(405, 194, 4, H - 194);
+        ctx.fillRect(551, 194, 4, H - 194);
 
-        // Majestic 3-Tier Marble Dais & Canopy Baldachin
+        // Majestic 3-Tier Marble Dais (shifted down into clear view below top HUD!)
         ctx.fillStyle = "#2b1620";
-        ctx.fillRect(366, 108, 228, 32);
+        ctx.fillRect(356, 178, 248, 30);
         ctx.fillStyle = "#3f2027";
-        ctx.fillRect(384, 98, 192, 24);
+        ctx.fillRect(376, 166, 208, 24);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(366, 108, 228, 3);
-        ctx.fillRect(384, 98, 192, 3);
+        ctx.fillRect(356, 178, 248, 3);
+        ctx.fillRect(376, 166, 208, 3);
 
-        // Royal Crimson & Gold Baldachin Canopy above the Throne
+        // Royal Crimson & Gold Baldachin Canopy above the Throne (y=74..104)
         ctx.fillStyle = "#5c111b";
-        ctx.fillRect(422, 12, 116, 20);
+        ctx.fillRect(418, 76, 124, 22);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(418, 10, 124, 4);
-        ctx.fillRect(422, 30, 116, 3);
+        ctx.fillRect(414, 74, 132, 4);
+        ctx.fillRect(418, 96, 124, 3);
         // Drapes flanking the throne
         ctx.fillStyle = "#4c0e16";
-        ctx.fillRect(424, 33, 14, 72);
-        ctx.fillRect(522, 33, 14, 72);
+        ctx.fillRect(420, 99, 16, 72);
+        ctx.fillRect(524, 99, 16, 72);
 
-        // Towering Carved Gold & Obsidian King's Throne
-        ctx.fillStyle = "#23141c";
-        ctx.fillRect(442, 34, 76, 74);
+        // Towering Carved Gold & Obsidian King's Throne (y=96..174)
+        ctx.fillStyle = "#1f121a";
+        ctx.fillRect(440, 98, 80, 76);
         ctx.strokeStyle = "#f5d77f";
         ctx.lineWidth = 2;
-        ctx.strokeRect(442, 34, 76, 74);
+        ctx.strokeRect(440, 98, 80, 76);
         // Throne Crown Crest
         ctx.fillStyle = "#fde047";
         ctx.beginPath();
-        ctx.moveTo(466, 34);
-        ctx.lineTo(463, 21);
-        ctx.lineTo(473, 27);
-        ctx.lineTo(480, 17);
-        ctx.lineTo(487, 27);
-        ctx.lineTo(497, 21);
-        ctx.lineTo(494, 34);
+        ctx.moveTo(464, 98);
+        ctx.lineTo(461, 84);
+        ctx.lineTo(472, 91);
+        ctx.lineTo(480, 80);
+        ctx.lineTo(488, 91);
+        ctx.lineTo(499, 84);
+        ctx.lineTo(496, 98);
         ctx.closePath();
         ctx.fill();
-        // Velvet Cushion & Armrests
+        // Velvet Cushion, Armrests & Ruby Jewel
         ctx.fillStyle = "#881337";
-        ctx.fillRect(452, 46, 56, 48);
+        ctx.fillRect(450, 110, 60, 50);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(440, 74, 12, 30);
-        ctx.fillRect(508, 74, 12, 30);
+        ctx.fillRect(438, 140, 12, 32);
+        ctx.fillRect(510, 140, 12, 32);
         ctx.fillStyle = "#f43f5e";
         ctx.beginPath();
-        ctx.arc(480, 62, 5, 0, Math.PI * 2);
+        ctx.arc(480, 128, 6, 0, Math.PI * 2);
         ctx.fill();
 
         // Twin Royal Suits of Armour
-        for (const ax of [365, 595]) {
+        for (const ax of [362, 598]) {
           ctx.fillStyle = "#475569";
-          ctx.fillRect(ax - 8, 72, 16, 38);
+          ctx.fillRect(ax - 8, 138, 16, 38);
           ctx.fillStyle = "#94a3b8";
-          ctx.fillRect(ax - 6, 56, 12, 14);
+          ctx.fillRect(ax - 6, 122, 12, 14);
           ctx.fillStyle = "#cbd5e1";
-          ctx.fillRect(ax - 2, 60, 4, 6);
+          ctx.fillRect(ax - 2, 126, 4, 6);
         }
 
-        drawChandelier(ctx, 480, 18);
+        drawChandelier(ctx, 290, 64);
+        drawChandelier(ctx, 670, 64);
       } else if (location === "war_council") {
         ctx.fillStyle = "#161118";
         ctx.fillRect(0, 0, W, H);
@@ -859,32 +863,65 @@ export default function CastleCanvas({
           ctx.fillRect(hx + 3, hy + 2, hw - 6, hh - 8);
         }
 
-        // Cobblestone Crossways with Stone Edging
+        // Cobblestone Crossways with Stone Edging & Central Mosaic Plaza
         ctx.fillStyle = "#334155";
         ctx.fillRect(424, 122, 112, H - 122);
         ctx.fillRect(0, 280, W, 76);
         ctx.fillStyle = "#475569";
         ctx.fillRect(432, 122, 96, H - 122);
         ctx.fillRect(0, 288, W, 60);
+        ctx.fillStyle = "#3f3b4d";
+        ctx.beginPath();
+        ctx.ellipse(480, 318, 96, 48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#d4af37";
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-        // 3-Tiered Marble Fountain with Animated Water Spray & Ripples
-        ctx.fillStyle = "#94a3b8";
-        ctx.beginPath();
-        ctx.ellipse(480, 318, 68, 32, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#0284c7";
-        ctx.beginPath();
-        ctx.ellipse(480, 318, 56, 24, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // 3-Tiered Carved Marble Fountain with Animated Water Arcs, Spray & Lily Pads
         ctx.fillStyle = "#cbd5e1";
         ctx.beginPath();
-        ctx.ellipse(480, 304, 24, 11, 0, 0, Math.PI * 2);
+        ctx.ellipse(480, 318, 70, 33, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = "#0369a1";
+        ctx.beginPath();
+        ctx.ellipse(480, 318, 58, 25, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Lily pads in water
+        for (const [lx, ly] of [[442, 322], [516, 314], [462, 332]]) {
+          ctx.fillStyle = "#16a34a";
+          ctx.beginPath();
+          ctx.ellipse(lx, ly, 5, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Center pedestal & upper basin
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(474, 284, 12, 32);
+        ctx.beginPath();
+        ctx.ellipse(480, 294, 26, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.ellipse(480, 294, 20, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Animated parabolic water arcs & droplets
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.85)";
+        ctx.lineWidth = 1.4;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(480, 276);
+          ctx.quadraticCurveTo(480 + dir * 24, 268, 480 + dir * 36, 314);
+          ctx.stroke();
+        }
+        const sprayY = 270 + Math.sin(tick * 0.25) * 3;
+        ctx.fillStyle = "#e0f2fe";
+        ctx.fillRect(478, sprayY, 4, 8);
         const rip = (tick % 40) / 40;
         ctx.strokeStyle = `rgba(186, 230, 253, ${1 - rip})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.ellipse(480, 318, 16 + rip * 38, 7 + rip * 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(480, 318, 18 + rip * 38, 8 + rip * 16, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         // Blooming Rose, Marigold & Lavender Flowerbeds + Weeping Blossom Trees
@@ -1004,6 +1041,7 @@ export default function CastleCanvas({
         false
       );
 
+      ctx.restore();
       raf = requestAnimationFrame(render);
     };
 
@@ -1043,8 +1081,8 @@ export default function CastleCanvas({
     <div className="relative h-full w-full overflow-hidden rounded-2xl border border-gold/35 bg-black shadow-2xl">
       <canvas
         ref={canvasRef}
-        width={960}
-        height={540}
+        width={1440}
+        height={810}
         onClick={handleCanvasClick}
         className="h-full w-full cursor-pointer object-cover"
       />

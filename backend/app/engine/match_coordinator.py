@@ -32,6 +32,7 @@ from app.models.schemas import (
     ConversationTurn,
     FactType,
     FactVisibility,
+    InterviewEvalResult,
     InterviewStatus,
     LocationId,
     MatchPhase,
@@ -881,13 +882,24 @@ class MatchCoordinator:
             first_q = select_next_question(
                 npc_id, player.profile, npc_state, seed=f"{match_id}:{player_id}:{event_id}"
             )
-            intro_dialogue = (
-                f"Very well, Your Highness—let us dispense with pleasantries and speak plainly "
-                f"of the succession. {first_q.prompt}"
-                if first_q
-                else "Let us speak plainly of the succession."
-            )
-            await self.llm._stream_text(intro_dialogue, on_token)
+            if first_q:
+                intro_dialogue = await self.llm.generate_interview_reaction(
+                    npc_id=npc_id,
+                    system_prompt=system_prompt,
+                    player_answer=text,
+                    eval_result=InterviewEvalResult(
+                        score_delta=0.0,
+                        answer_quality="solid",
+                        critique_reason="Natural transition from opening conversation.",
+                    ),
+                    next_question_prompt=first_q.prompt,
+                    outcome="start",
+                    on_token=on_token,
+                    groq_api_key_override=player_groq_key,
+                )
+            else:
+                intro_dialogue = "Let us speak plainly of the succession, Your Highness."
+                await self.llm._stream_text(intro_dialogue, on_token)
 
             def _start_iv(current: NPCCandidateState) -> NPCCandidateState:
                 current.interview_status = InterviewStatus.IN_INTERVIEW

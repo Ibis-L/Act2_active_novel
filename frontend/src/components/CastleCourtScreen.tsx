@@ -466,11 +466,9 @@ export default function CastleCourtScreen({
               initial={{ opacity: 0, y: 28 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 28 }}
-              className="parchment-scroll fixed inset-x-3 bottom-3 z-30 mx-auto max-w-4xl rounded-sm p-4 shadow-[0_20px_70px_rgba(0,0,0,0.95)] backdrop-blur-md sm:p-5"
+              className="parchment-scroll fixed inset-x-0 bottom-0 z-30 w-full border-x-0 border-b-0 border-t-2 border-gold/65 px-4 py-3.5 shadow-[0_-18px_60px_rgba(0,0,0,0.95)] backdrop-blur-md sm:py-4"
             >
-              <div className="pointer-events-none absolute inset-1.5 border border-gold/25" />
-
-              <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
+              <div className="relative z-10 mx-auto flex w-full max-w-[92%] flex-col gap-3 sm:max-w-[80%] sm:flex-row sm:items-start sm:gap-5">
                 {/* Left Portrait & Noble Crest */}
                 <div className="flex shrink-0 items-center gap-3 sm:w-52 sm:flex-col sm:items-start sm:border-r sm:border-gold/25 sm:pr-3">
                   <div className="flex items-center gap-3">

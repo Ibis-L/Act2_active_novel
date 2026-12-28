@@ -1,8 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { Crown, Shield, Swords } from "lucide-react";
 
 interface Props {
   title?: string;
@@ -13,41 +12,165 @@ export default function MedievalLoader({
   title = "Preparing the Royal Court",
   subtitle = "Summoning the Six Pillars of Eldoria...",
 }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let tick = 0;
+
+    const embers = Array.from({ length: 34 }, (_, i) => ({
+      x: (i * 43 + 19) % 480,
+      y: (i * 29 + 11) % 270,
+      vy: 0.25 + (i % 4) * 0.1,
+      vx: ((i % 3) - 1) * 0.12,
+    }));
+
+    const render = () => {
+      tick += 1;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const W = 480;
+      const H = 270;
+      ctx.imageSmoothingEnabled = false;
+
+      // Deep chamber stone backdrop
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#09060f");
+      bg.addColorStop(0.55, "#191024");
+      bg.addColorStop(1, "#0d0812");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Stone masonry wall & arched gothic alcove
+      ctx.strokeStyle = "rgba(255,255,255,0.03)";
+      for (let y = 0; y < 196; y += 16) {
+        for (let x = (y % 32 === 0 ? 0 : 16); x < W; x += 32) {
+          ctx.strokeRect(x, y, 32, 16);
+        }
+      }
+
+      // Central volumetric torchlight halo
+      const halo = ctx.createRadialGradient(240, 126, 12, 240, 126, 160);
+      halo.addColorStop(0, "rgba(245, 215, 127, 0.26)");
+      halo.addColorStop(0.5, "rgba(180, 83, 9, 0.10)");
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, W, H);
+
+      // Twin wall braziers
+      for (const bx of [118, 362]) {
+        ctx.fillStyle = "#52525b";
+        ctx.fillRect(bx - 6, 148, 12, 4);
+        ctx.fillRect(bx - 3, 152, 6, 36);
+        const flick = Math.sin(tick * 0.22 + bx) * 1.5;
+        ctx.fillStyle = "#ea580c";
+        ctx.fillRect(bx - 4, 138, 8, 10);
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(bx - 2, 135 + Math.round(flick), 4, 8);
+      }
+
+      // Crossed Royal Longswords behind the Shield
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(192, 166);
+      ctx.lineTo(288, 70);
+      ctx.moveTo(288, 166);
+      ctx.lineTo(192, 70);
+      ctx.stroke();
+      // Gold hilts & pommels
+      ctx.strokeStyle = "#d4af37";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(188, 152);
+      ctx.lineTo(206, 170);
+      ctx.moveTo(292, 152);
+      ctx.lineTo(274, 170);
+      ctx.stroke();
+
+      // Embossed Heraldic Royal Shield
+      ctx.fillStyle = "#7f1d1d";
+      ctx.beginPath();
+      ctx.moveTo(212, 86);
+      ctx.lineTo(268, 86);
+      ctx.lineTo(266, 136);
+      ctx.lineTo(240, 162);
+      ctx.lineTo(214, 136);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#f5d77f";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // Gold cross & emblem on shield
+      ctx.fillStyle = "#d4af37";
+      ctx.fillRect(238, 92, 4, 62);
+      ctx.fillRect(218, 114, 44, 4);
+
+      // Stone Pedestal & Crimson Velvet Cushion
+      ctx.fillStyle = "#2b2136";
+      ctx.fillRect(184, 178, 112, 34);
+      ctx.fillStyle = "#d4af37";
+      ctx.fillRect(182, 176, 116, 3);
+      ctx.fillStyle = "#881337";
+      ctx.fillRect(212, 166, 56, 10);
+
+      // Gleaming Golden Crown resting above the crest
+      const bob = Math.round(Math.sin(tick * 0.06) * 1.5);
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.moveTo(222, 76 + bob);
+      ctx.lineTo(218, 56 + bob);
+      ctx.lineTo(230, 66 + bob);
+      ctx.lineTo(240, 48 + bob);
+      ctx.lineTo(250, 66 + bob);
+      ctx.lineTo(262, 56 + bob);
+      ctx.lineTo(258, 76 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#f43f5e";
+      ctx.fillRect(238, 66 + bob, 4, 4);
+
+      // Floating embers
+      for (const p of embers) {
+        p.x = (p.x + p.vx + W) % W;
+        p.y = (p.y - p.vy + H) % H;
+        ctx.fillStyle = "rgba(253, 224, 71, 0.55)";
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2);
+      }
+
+      raf = requestAnimationFrame(render);
+    };
+
+    raf = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#09060d]/90 backdrop-blur-md">
-      <div className="parchment-scroll relative mx-4 flex w-full max-w-md flex-col items-center rounded-sm p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.95)]">
-        <div className="pointer-events-none absolute inset-2 border border-gold/25" />
-        <div className="pointer-events-none absolute left-1 top-1 h-2 w-2 bg-gold/80" />
-        <div className="pointer-events-none absolute right-1 top-1 h-2 w-2 bg-gold/80" />
-        <div className="pointer-events-none absolute bottom-1 left-1 h-2 w-2 bg-gold/80" />
-        <div className="pointer-events-none absolute bottom-1 right-1 h-2 w-2 bg-gold/80" />
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-[#08050c] pb-12 sm:pb-16">
+      <canvas
+        ref={canvasRef}
+        width={480}
+        height={270}
+        style={{ imageRendering: "pixelated" }}
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/40" />
 
-        {/* Animated Shield, Crossed Swords & Crown Crest */}
-        <div className="relative mb-5 flex h-24 w-24 items-center justify-center">
-          <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ duration: 12, repeat: Infinity, ease: "linear" }}
-            className="absolute inset-0 rounded-full border border-dashed border-gold/45"
-          />
-          <motion.div
-            animate={{ scale: [1, 1.07, 1], opacity: [0.85, 1, 0.85] }}
-            transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-            className="relative flex h-16 w-16 items-center justify-center rounded-sm border-2 border-gold/80 bg-gradient-to-b from-crimson/80 to-black/90 shadow-[0_0_28px_rgba(212,175,55,0.4)]"
-          >
-            <Shield className="h-9 w-9 text-gold/30" />
-            <Swords className="absolute h-7 w-7 text-gold-bright" />
-            <Crown className="absolute -top-3.5 h-5 w-5 text-gold-bright drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
-          </motion.div>
-        </div>
+      <div className="relative z-10 flex flex-col items-center px-6 text-center">
+        <h3 className="font-serif text-2xl font-bold tracking-wider text-gold-bright drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)] sm:text-3xl">
+          {title}
+        </h3>
+        <p className="mt-1.5 text-sm italic text-parchment/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] sm:text-base">
+          {subtitle}
+        </p>
 
-        <h3 className="font-serif text-xl font-bold tracking-wide text-gold-bright">{title}</h3>
-        <p className="mt-1.5 text-sm italic text-parchment/80">{subtitle}</p>
-
-        {/* Animated Gilt Progress Bar */}
-        <div className="mt-5 h-1.5 w-48 overflow-hidden rounded-sm border border-gold/40 bg-black/60">
+        <div className="mt-4 h-2 w-64 overflow-hidden rounded-sm border border-gold/55 bg-black/75 shadow-lg">
           <motion.div
             animate={{ x: ["-100%", "100%"] }}
-            transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+            transition={{ duration: 1.3, repeat: Infinity, ease: "easeInOut" }}
             className="h-full w-1/2 bg-gradient-to-r from-transparent via-gold-bright to-transparent"
           />
         </div>
