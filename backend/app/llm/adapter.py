@@ -469,7 +469,8 @@ class LLMAdapter:
                 except (ValidationError, json.JSONDecodeError, KeyError, ValueError):
                     if attempt == self.settings.llm_max_retries:
                         break
-                except Exception:
+                except Exception as exc:
+                    logger.warning("Provider '%s' dialogue attempt failed: %s", provider, exc)
                     break
 
             LLM_REQUESTS_TOTAL.labels(provider=provider, task="dialogue", status="fallback").inc()
@@ -723,7 +724,28 @@ class LLMAdapter:
         scandal_ids: List[str],
         legacy_ids: List[str],
     ) -> LLMDialogueResponse:
-        lower = player_text.lower()
+        lower = player_text.lower().strip()
+        words = lower.split()
+        is_greeting = len(words) <= 5 and any(
+            g in words for g in ("hi", "hello", "hey", "greetings", "salutations")
+        ) or lower in ("good evening", "good day", "how are you", "how do you do")
+        if is_greeting:
+            greetings = {
+                NpcId.ALDRIC: "Good evening, Your Highness. Please, step into the War Council—what brings you before me tonight?",
+                NpcId.DARIUS: "Your Highness. Stand tall and speak your mind—what matter brings you to the War Council?",
+                NpcId.CASSIAN: "Ah, Your Highness. Welcome to the Royal Archives. What business of the realm brings you here?",
+                NpcId.ISOLDE: "Good evening, Your Highness. It is a pleasure to speak with you in the Archives. What is on your mind?",
+                NpcId.SERAPHINA: "Well now, Your Highness. Welcome to the Gardens. Do tell me what brings you out into the night air.",
+                NpcId.ELOWEN: "Peace be with you, Your Highness. Walk with me a moment in the Gardens—what weighs upon your heart?",
+                NpcId.ROWAN: "Good evening, Your Highness. Keeping watch as always—how may I be of service?",
+            }
+            return LLMDialogueResponse(
+                dialogue=greetings.get(npc_id, "Good evening, Your Highness. How may I assist you?"),
+                sentiment_delta=0,
+                reasoning_tags=["greeting"],
+                confidence=0.95,
+            )
+
         delta = 0
         tags: List[str] = []
         promises: List[str] = []

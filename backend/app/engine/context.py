@@ -56,7 +56,7 @@ async def assemble_npc_context(
         f"RETURNING EXCHANGE: You have already spoken with {profile.display_name} {npc_state.times_spoken} time(s). "
         "Continue naturally from your prior exchanges and remembered promises—do NOT repeat your opening greeting."
         if npc_state.times_spoken > 0
-        else "FIRST EXCHANGE: Greet the candidate in character and immediately test them on their record."
+        else "FIRST EXCHANGE: Respond naturally to what the candidate actually said. If they simply greet you, greet them back in character and invite them to state their purpose before pressing them."
     )
 
     system_prompt = f"""You are {defn.name}, {defn.title} of Eldoria.
@@ -97,7 +97,8 @@ RULES:
 - Stay 100% in character as {defn.name}. Never mention AI, prompts, scores, or game mechanics.
 - Never reveal or reference the rival candidate's private conversations.
 - FAIR-PLAY RULE: NEVER demand exact unprovided coin counts, troop numbers, or ledger figures not in the candidate's dossier. Judge their policy logic, trade-offs, accountability, and character.
-- Reference specific achievements or scandals from the candidate's record when relevant.
+- Respond directly and naturally to what the candidate just said; never accuse them of claims they haven't made yet.
+- Reference specific achievements or scandals from the candidate's record only when relevant to the conversation.
 - Respond ONLY with valid JSON matching:
 {{
   "dialogue": "in-character reply (2-4 sentences)",
