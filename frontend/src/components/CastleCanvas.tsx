@@ -20,24 +20,24 @@ interface DoorDef {
 
 const ROOM_DOORS: Record<LocationId, DoorDef[]> = {
   throne_room: [
-    { target: "war_council", label: "War Council", x: 52, y: 315, side: "west" },
-    { target: "royal_archives", label: "Royal Archives", x: 908, y: 315, side: "east" },
-    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 132, side: "north" },
+    { target: "war_council", label: "War Council", x: 24, y: 315, side: "west" },
+    { target: "royal_archives", label: "Royal Archives", x: 936, y: 315, side: "east" },
+    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 510, side: "south" },
   ],
   war_council: [
-    { target: "throne_room", label: "Throne Room", x: 908, y: 315, side: "east" },
-    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 132, side: "north" },
-    { target: "royal_archives", label: "Royal Archives", x: 480, y: 505, side: "south" },
+    { target: "throne_room", label: "Throne Room", x: 936, y: 315, side: "east" },
+    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 122, side: "north" },
+    { target: "royal_archives", label: "Royal Archives", x: 480, y: 510, side: "south" },
   ],
   royal_archives: [
-    { target: "throne_room", label: "Throne Room", x: 52, y: 315, side: "west" },
-    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 132, side: "north" },
-    { target: "war_council", label: "War Council", x: 480, y: 505, side: "south" },
+    { target: "throne_room", label: "Throne Room", x: 24, y: 315, side: "west" },
+    { target: "royal_gardens", label: "Royal Gardens", x: 480, y: 122, side: "north" },
+    { target: "war_council", label: "War Council", x: 480, y: 510, side: "south" },
   ],
   royal_gardens: [
-    { target: "throne_room", label: "Throne Room", x: 480, y: 505, side: "south" },
-    { target: "war_council", label: "War Council", x: 52, y: 315, side: "west" },
-    { target: "royal_archives", label: "Royal Archives", x: 908, y: 315, side: "east" },
+    { target: "throne_room", label: "Throne Room", x: 480, y: 510, side: "south" },
+    { target: "war_council", label: "War Council", x: 24, y: 315, side: "west" },
+    { target: "royal_archives", label: "Royal Archives", x: 936, y: 315, side: "east" },
   ],
 };
 
@@ -361,259 +361,188 @@ export default function CastleCanvas({
 
     const drawDoor = (ctx: CanvasRenderingContext2D, d: DoorDef, near: boolean) => {
       ctx.save();
-      const glow = near ? 0.98 : 0.48 + Math.sin(tick * 0.08) * 0.14;
+      const glow = near ? 0.98 : 0.5 + Math.sin(tick * 0.08) * 0.14;
       const cx = d.x;
       const cy = d.y;
 
-      // Ground threshold shadow & stone step
-      ctx.fillStyle = "rgba(0,0,0,0.45)";
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 30, 38, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#4b4453";
-      ctx.fillRect(cx - 34, cy + 22, 68, 7);
-      ctx.fillStyle = "rgba(212,175,55,0.35)";
-      ctx.fillRect(cx - 34, cy + 22, 68, 2);
+      const accent =
+        d.target === "royal_gardens"
+          ? { main: "#15803d", inner: "#052e16", trim: "#86efac", glowRgba: `rgba(74, 222, 128, ${glow * 0.35})` }
+          : d.target === "war_council"
+            ? { main: "#7f1d1d", inner: "#2a0a0a", trim: "#fca5a5", glowRgba: `rgba(251, 146, 60, ${glow * 0.4})` }
+            : d.target === "royal_archives"
+              ? { main: "#1e3a8a", inner: "#0b1536", trim: "#93c5fd", glowRgba: `rgba(56, 189, 248, ${glow * 0.35})` }
+              : { main: "#6b1d2e", inner: "#250b16", trim: "#fde047", glowRgba: `rgba(245, 215, 127, ${glow * 0.42})` };
 
-      if (d.target === "royal_gardens") {
-        // === ROYAL GARDENS GATE: Rounded stone arch, wrought-iron lattice, creeping ivy & blossoms ===
-        // Outer stone pillars
-        ctx.fillStyle = "#52525b";
-        ctx.fillRect(cx - 36, cy - 14, 14, 38);
-        ctx.fillRect(cx + 22, cy - 14, 14, 38);
-        // Stone voussoir arch (rounded upper half)
+      if (d.side === "west" || d.side === "east") {
+        // === SIDE-VIEWED PERSPECTIVE GATE AT WALL EDGE ===
+        const isWest = d.side === "west";
+        const edgeX = isWest ? 0 : 960;
+        const dir = isWest ? 1 : -1;
+
+        // Angled stone arch jamb
+        ctx.fillStyle = "#3f3847";
         ctx.beginPath();
-        ctx.arc(cx, cy - 14, 36, Math.PI, 0, false);
-        ctx.lineTo(cx + 22, cy - 14);
-        ctx.arc(cx, cy - 14, 22, 0, Math.PI, true);
+        ctx.moveTo(edgeX, cy - 54);
+        ctx.lineTo(edgeX + dir * 28, cy - 42);
+        ctx.lineTo(edgeX + dir * 28, cy + 32);
+        ctx.lineTo(edgeX, cy + 44);
         ctx.closePath();
-        ctx.fillStyle = "#646470";
         ctx.fill();
-        ctx.strokeStyle = "#27272a";
+        ctx.strokeStyle = near ? "#fde047" : "#d4af37";
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // Arch stone block seams
-        ctx.strokeStyle = "rgba(24,24,27,0.65)";
-        ctx.lineWidth = 1;
-        for (let a = Math.PI + 0.35; a < Math.PI * 2 - 0.2; a += 0.42) {
-          ctx.beginPath();
-          ctx.moveTo(cx + Math.cos(a) * 22, cy - 14 + Math.sin(a) * 22);
-          ctx.lineTo(cx + Math.cos(a) * 36, cy - 14 + Math.sin(a) * 36);
-          ctx.stroke();
-        }
-
-        // Lush emerald garden vista inside arch
-        ctx.save();
+        // Recessed perspective doorway opening
+        ctx.fillStyle = accent.inner;
         ctx.beginPath();
-        ctx.arc(cx, cy - 14, 22, Math.PI, 0, false);
-        ctx.lineTo(cx + 22, cy + 22);
-        ctx.lineTo(cx - 22, cy + 22);
+        ctx.moveTo(edgeX + dir * 3, cy - 42);
+        ctx.lineTo(edgeX + dir * 23, cy - 32);
+        ctx.lineTo(edgeX + dir * 23, cy + 26);
+        ctx.lineTo(edgeX + dir * 3, cy + 36);
         ctx.closePath();
-        ctx.clip();
-        const gBg = ctx.createLinearGradient(cx, cy - 36, cx, cy + 22);
-        gBg.addColorStop(0, near ? "#14532d" : "#0b2e1a");
-        gBg.addColorStop(1, "#051b11");
-        ctx.fillStyle = gBg;
-        ctx.fillRect(cx - 24, cy - 38, 48, 62);
-        // Moonlit/sunlit garden glow
-        ctx.fillStyle = `rgba(167, 243, 208, ${glow * 0.28})`;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 12, 18, 0, Math.PI * 2);
         ctx.fill();
-        // Wrought-iron vertical bars & curved lattice
-        ctx.strokeStyle = near ? "#94a3b8" : "#475569";
-        ctx.lineWidth = 1.6;
-        for (let bx = cx - 16; bx <= cx + 16; bx += 8) {
-          ctx.beginPath();
-          ctx.moveTo(bx, cy - 36);
-          ctx.lineTo(bx, cy + 22);
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        ctx.moveTo(cx - 22, cy - 4);
-        ctx.lineTo(cx + 22, cy - 4);
-        ctx.moveTo(cx - 22, cy + 10);
-        ctx.lineTo(cx + 22, cy + 10);
-        ctx.stroke();
-        ctx.restore();
 
-        // Creeping ivy vines & garden roses over the stone arch
-        const vinePts = [
-          [-32, 16], [-30, 4], [-33, -8], [-27, -20], [-18, -32], [-6, -42],
-          [8, -44], [21, -35], [29, -22], [32, -8], [30, 8],
-        ];
-        for (let i = 0; i < vinePts.length; i++) {
-          const [vx, vy] = vinePts[i];
-          ctx.fillStyle = i % 2 === 0 ? "#15803d" : "#22c55e";
-          ctx.beginPath();
-          ctx.arc(cx + vx, cy + vy, 4.2, 0, Math.PI * 2);
-          ctx.fill();
-          if (i % 3 === 1) {
-            ctx.fillStyle = i === 4 ? "#fbbf24" : "#f43f5e";
+        // Warm light spill onto floor
+        ctx.fillStyle = accent.glowRgba;
+        ctx.beginPath();
+        ctx.moveTo(edgeX + dir * 23, cy - 20);
+        ctx.lineTo(edgeX + dir * 64, cy - 8);
+        ctx.lineTo(edgeX + dir * 64, cy + 34);
+        ctx.lineTo(edgeX + dir * 23, cy + 26);
+        ctx.closePath();
+        ctx.fill();
+
+        // Thematic side details (vines for garden, torch for war, brass trim for archives/throne)
+        if (d.target === "royal_gardens") {
+          for (let vy = cy - 44; vy <= cy + 24; vy += 12) {
+            ctx.fillStyle = vy % 24 === 0 ? "#16a34a" : "#15803d";
             ctx.beginPath();
-            ctx.arc(cx + vx + 2, cy + vy - 1, 2.3, 0, Math.PI * 2);
+            ctx.arc(edgeX + dir * 25, vy, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          ctx.fillStyle = near ? "#fde047" : "#fb923c";
+          ctx.beginPath();
+          ctx.arc(edgeX + dir * 26, cy - 18, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Inward-tucked parchment nameplate
+        ctx.font = "bold 10px Georgia, serif";
+        ctx.textAlign = "center";
+        const lbl = `✦ ${d.label}`;
+        const w = ctx.measureText(lbl).width + 14;
+        const lx = isWest ? 68 : 892;
+        const ly = cy - 58;
+        ctx.fillStyle = "rgba(12, 9, 16, 0.92)";
+        ctx.fillRect(lx - w / 2, ly, w, 17);
+        ctx.strokeStyle = near ? "#f5d77f" : "rgba(212,175,55,0.55)";
+        ctx.strokeRect(lx - w / 2, ly, w, 17);
+        ctx.fillStyle = near ? "#f5d77f" : "#e8dcc4";
+        ctx.fillText(lbl, lx, ly + 12);
+        ctx.restore();
+        return;
+      }
+
+      if (d.side === "south") {
+        // === SOUTH FOREGROUND THRESHOLD GATE (BOTTOM EDGE) ===
+        ctx.fillStyle = accent.glowRgba;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 4, 62, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stone threshold pillars & steps
+        ctx.fillStyle = "#3f3847";
+        ctx.fillRect(cx - 56, cy - 6, 16, 36);
+        ctx.fillRect(cx + 40, cy - 6, 16, 36);
+        ctx.fillStyle = accent.inner;
+        ctx.fillRect(cx - 40, cy + 4, 80, 26);
+        ctx.strokeStyle = near ? "#fde047" : "#d4af37";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx - 40, cy + 4, 80, 26);
+
+        // Twin lanterns or garden ivy on pillars
+        for (const px of [cx - 48, cx + 48]) {
+          if (d.target === "royal_gardens") {
+            ctx.fillStyle = "#16a34a";
+            ctx.beginPath();
+            ctx.arc(px, cy - 4, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#f43f5e";
+            ctx.fillRect(px - 2, cy - 6, 3, 3);
+          } else {
+            ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
+            ctx.beginPath();
+            ctx.arc(px, cy - 8, 5, 0, Math.PI * 2);
             ctx.fill();
           }
         }
-        // Hanging lantern at keystone
-        ctx.fillStyle = "#d4af37";
-        ctx.fillRect(cx - 3, cy - 38, 6, 7);
-        ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 33, 5, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (d.target === "war_council") {
-        // === WAR COUNCIL GATE: Fortified battlements, iron-studded oak doors, crossed halberds & torches ===
-        // Heavy stone frame + battlements
-        ctx.fillStyle = "#3f3a44";
-        ctx.fillRect(cx - 36, cy - 42, 72, 66);
-        for (let mx = cx - 36; mx <= cx + 24; mx += 18) {
-          ctx.fillStyle = "#524c59";
-          ctx.fillRect(mx, cy - 48, 12, 8);
-        }
-        ctx.strokeStyle = near ? "#f5d77f" : "#71717a";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(cx - 36, cy - 42, 72, 66);
 
-        // Twin oak doors with iron bands & studs
-        ctx.fillStyle = near ? "#5c3419" : "#3d2210";
-        ctx.fillRect(cx - 24, cy - 32, 23, 54);
-        ctx.fillRect(cx + 1, cy - 32, 23, 54);
-        ctx.fillStyle = "#1c1917";
-        ctx.fillRect(cx - 24, cy - 22, 48, 4);
-        ctx.fillRect(cx - 24, cy + 4, 48, 4);
-        // Iron rivets
-        ctx.fillStyle = "#94a3b8";
-        for (let rx = cx - 20; rx <= cx + 20; rx += 10) {
-          ctx.fillRect(rx, cy - 21, 2, 2);
-          ctx.fillRect(rx, cy + 5, 2, 2);
-        }
-        // Ring knockers
-        ctx.strokeStyle = "#d4af37";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(cx - 6, cy - 6, 3.5, 0, Math.PI * 2);
-        ctx.arc(cx + 6, cy - 6, 3.5, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Crossed halberds & crimson shield crest above door
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx - 18, cy - 26);
-        ctx.lineTo(cx + 18, cy - 44);
-        ctx.moveTo(cx + 18, cy - 26);
-        ctx.lineTo(cx - 18, cy - 44);
-        ctx.stroke();
-        ctx.fillStyle = "#7f1d1d";
-        ctx.beginPath();
-        ctx.moveTo(cx - 8, cy - 42);
-        ctx.lineTo(cx + 8, cy - 42);
-        ctx.lineTo(cx + 7, cy - 32);
-        ctx.lineTo(cx, cy - 27);
-        ctx.lineTo(cx - 7, cy - 32);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "#d4af37";
-        ctx.stroke();
-
-        // Twin wall torches
-        for (const tx of [cx - 31, cx + 31]) {
-          ctx.fillStyle = "#78350f";
-          ctx.fillRect(tx - 1.5, cy - 12, 3, 12);
-          ctx.fillStyle = `rgba(251, 146, 60, ${glow})`;
-          ctx.beginPath();
-          ctx.arc(tx, cy - 15, 4.5 + Math.sin(tick * 0.2) * 0.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (d.target === "royal_archives") {
-        // === ROYAL ARCHIVES GATE: Pointed Gothic arch, gilded brass trim & stained-glass lancet ===
-        ctx.fillStyle = "#312e3d";
-        ctx.fillRect(cx - 34, cy - 22, 68, 46);
-        // Pointed gothic top
-        ctx.beginPath();
-        ctx.moveTo(cx - 34, cy - 22);
-        ctx.quadraticCurveTo(cx - 26, cy - 46, cx, cy - 52);
-        ctx.quadraticCurveTo(cx + 26, cy - 46, cx + 34, cy - 22);
-        ctx.closePath();
-        ctx.fillStyle = "#3f3b4d";
-        ctx.fill();
-        ctx.strokeStyle = near ? "#f5d77f" : "#d4af37";
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-
-        // Stained-glass rose/lancet transom
-        ctx.fillStyle = `rgba(56, 189, 248, ${glow * 0.55})`;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 30, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#d4af37";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = `rgba(250, 204, 21, ${glow * 0.7})`;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 30, 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Carved library oak doors with brass scroll filigree
-        ctx.fillStyle = near ? "#4c2f1b" : "#2f1b0e";
-        ctx.fillRect(cx - 22, cy - 16, 21, 38);
-        ctx.fillRect(cx + 1, cy - 16, 21, 38);
-        ctx.strokeStyle = "#d4af37";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cx - 19, cy - 12, 15, 30);
-        ctx.strokeRect(cx + 4, cy - 12, 15, 30);
-      } else {
-        // === THRONE ROOM GATE: Grand royal portal, crimson velvet drapes & golden crown ===
-        ctx.fillStyle = "#2e2233";
-        ctx.fillRect(cx - 36, cy - 46, 72, 70);
-        ctx.strokeStyle = near ? "#fde047" : "#d4af37";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 36, cy - 46, 72, 70);
-
-        // Warm golden interior glow
-        const tGlow = ctx.createLinearGradient(cx, cy - 38, cx, cy + 22);
-        tGlow.addColorStop(0, `rgba(245, 215, 127, ${glow * 0.45})`);
-        tGlow.addColorStop(1, "rgba(42, 18, 28, 0.9)");
-        ctx.fillStyle = tGlow;
-        ctx.fillRect(cx - 24, cy - 36, 48, 58);
-
-        // Parted crimson velvet drapes
-        ctx.fillStyle = "#7f1d1d";
-        ctx.beginPath();
-        ctx.moveTo(cx - 26, cy - 38);
-        ctx.lineTo(cx - 8, cy - 38);
-        ctx.quadraticCurveTo(cx - 18, cy - 6, cx - 26, cy + 22);
-        ctx.closePath();
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(cx + 26, cy - 38);
-        ctx.lineTo(cx + 8, cy - 38);
-        ctx.quadraticCurveTo(cx + 18, cy - 6, cx + 26, cy + 22);
-        ctx.closePath();
-        ctx.fill();
-
-        // Golden Crown Emblem at keystone
-        ctx.fillStyle = "#f5d77f";
-        ctx.beginPath();
-        ctx.moveTo(cx - 9, cy - 39);
-        ctx.lineTo(cx - 11, cy - 47);
-        ctx.lineTo(cx - 4, cy - 43);
-        ctx.lineTo(cx, cy - 50);
-        ctx.lineTo(cx + 4, cy - 43);
-        ctx.lineTo(cx + 11, cy - 47);
-        ctx.lineTo(cx + 9, cy - 39);
-        ctx.closePath();
-        ctx.fill();
+        ctx.font = "bold 10px Georgia, serif";
+        ctx.textAlign = "center";
+        const lbl = `✦ ${d.label}`;
+        const w = ctx.measureText(lbl).width + 16;
+        const ly = cy - 26;
+        ctx.fillStyle = "rgba(12, 9, 16, 0.92)";
+        ctx.fillRect(cx - w / 2, ly, w, 17);
+        ctx.strokeStyle = near ? "#f5d77f" : "rgba(212,175,55,0.55)";
+        ctx.strokeRect(cx - w / 2, ly, w, 17);
+        ctx.fillStyle = near ? "#f5d77f" : "#e8dcc4";
+        ctx.fillText(lbl, cx, ly + 12);
+        ctx.restore();
+        return;
       }
 
-      // Medieval parchment & gilt nameplate above gate
+      // === NORTH BACK-WALL ARCHWAY (FLUSH WITH TOP WALL) ===
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 28, 38, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4b4453";
+      ctx.fillRect(cx - 34, cy + 20, 68, 7);
+
+      if (d.target === "royal_gardens") {
+        ctx.fillStyle = "#52525b";
+        ctx.fillRect(cx - 36, cy - 16, 14, 38);
+        ctx.fillRect(cx + 22, cy - 16, 14, 38);
+        ctx.beginPath();
+        ctx.arc(cx, cy - 16, 36, Math.PI, 0, false);
+        ctx.lineTo(cx + 22, cy - 16);
+        ctx.arc(cx, cy - 16, 22, 0, Math.PI, true);
+        ctx.closePath();
+        ctx.fillStyle = "#646470";
+        ctx.fill();
+        ctx.fillStyle = "#062c19";
+        ctx.fillRect(cx - 22, cy - 16, 44, 36);
+        ctx.strokeStyle = near ? "#86efac" : "#475569";
+        ctx.lineWidth = 1.5;
+        for (let bx = cx - 16; bx <= cx + 16; bx += 8) {
+          ctx.beginPath();
+          ctx.moveTo(bx, cy - 34);
+          ctx.lineTo(bx, cy + 20);
+          ctx.stroke();
+        }
+        for (const [vx, vy] of [[-30, 8], [-28, -14], [-14, -36], [14, -36], [28, -14], [30, 8]]) {
+          ctx.fillStyle = "#16a34a";
+          ctx.beginPath();
+          ctx.arc(cx + vx, cy + vy, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = "#3f3847";
+        ctx.fillRect(cx - 34, cy - 42, 68, 64);
+        ctx.strokeStyle = near ? "#fde047" : "#d4af37";
+        ctx.strokeRect(cx - 34, cy - 42, 68, 64);
+        ctx.fillStyle = accent.main;
+        ctx.fillRect(cx - 22, cy - 32, 44, 52);
+      }
+
       ctx.font = "bold 10px Georgia, serif";
       ctx.textAlign = "center";
       const lbl = `✦ ${d.label}`;
       const w = ctx.measureText(lbl).width + 16;
-      const ly = cy - 68;
+      const ly = cy - 66;
       ctx.fillStyle = "rgba(12, 9, 16, 0.92)";
       ctx.fillRect(cx - w / 2, ly, w, 17);
       ctx.strokeStyle = near ? "#f5d77f" : "rgba(212,175,55,0.55)";
@@ -723,17 +652,54 @@ export default function CastleCanvas({
         ctx.fillRect(405, 122, 4, H - 122);
         ctx.fillRect(551, 122, 4, H - 122);
 
-        // Stepped Velvet & Gold Dais + Iron-Oak Throne
+        // Majestic 3-Tier Marble Dais & Canopy Baldachin
+        ctx.fillStyle = "#2b1620";
+        ctx.fillRect(366, 108, 228, 32);
         ctx.fillStyle = "#3f2027";
-        ctx.fillRect(390, 110, 180, 26);
+        ctx.fillRect(384, 98, 192, 24);
         ctx.fillStyle = "#d4af37";
-        ctx.fillRect(390, 110, 180, 3);
-        ctx.fillStyle = "#3b2316";
-        ctx.fillRect(442, 44, 76, 72);
-        ctx.fillStyle = "#f5d77f";
-        ctx.fillRect(448, 48, 64, 8);
-        ctx.fillStyle = "#7a1c24";
-        ctx.fillRect(454, 62, 52, 44);
+        ctx.fillRect(366, 108, 228, 3);
+        ctx.fillRect(384, 98, 192, 3);
+
+        // Royal Crimson & Gold Baldachin Canopy above the Throne
+        ctx.fillStyle = "#5c111b";
+        ctx.fillRect(422, 12, 116, 20);
+        ctx.fillStyle = "#d4af37";
+        ctx.fillRect(418, 10, 124, 4);
+        ctx.fillRect(422, 30, 116, 3);
+        // Drapes flanking the throne
+        ctx.fillStyle = "#4c0e16";
+        ctx.fillRect(424, 33, 14, 72);
+        ctx.fillRect(522, 33, 14, 72);
+
+        // Towering Carved Gold & Obsidian King's Throne
+        ctx.fillStyle = "#23141c";
+        ctx.fillRect(442, 34, 76, 74);
+        ctx.strokeStyle = "#f5d77f";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(442, 34, 76, 74);
+        // Throne Crown Crest
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath();
+        ctx.moveTo(466, 34);
+        ctx.lineTo(463, 21);
+        ctx.lineTo(473, 27);
+        ctx.lineTo(480, 17);
+        ctx.lineTo(487, 27);
+        ctx.lineTo(497, 21);
+        ctx.lineTo(494, 34);
+        ctx.closePath();
+        ctx.fill();
+        // Velvet Cushion & Armrests
+        ctx.fillStyle = "#881337";
+        ctx.fillRect(452, 46, 56, 48);
+        ctx.fillStyle = "#d4af37";
+        ctx.fillRect(440, 74, 12, 30);
+        ctx.fillRect(508, 74, 12, 30);
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(480, 62, 5, 0, Math.PI * 2);
+        ctx.fill();
 
         // Twin Royal Suits of Armour
         for (const ax of [365, 595]) {
@@ -844,69 +810,115 @@ export default function CastleCanvas({
 
         drawChandelier(ctx, 480, 14);
       } else {
-        // Royal Gardens
+        // Lush Moonlit Royal Gardens
         const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, "#08121a");
-        grad.addColorStop(1, "#122b22");
+        grad.addColorStop(0, "#07101c");
+        grad.addColorStop(0.25, "#0e2226");
+        grad.addColorStop(1, "#0d291d");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Twinkling Stars + Full Moon
-        for (let s = 0; s < 24; s++) {
-          ctx.fillStyle = `rgba(255,255,255,${0.3 + ((tick + s * 7) % 15) / 25})`;
-          ctx.fillRect((s * 89) % W, (s * 23) % 100, 2, 2);
+        // Twinkling Stars + Luminous Harvest Moon
+        for (let s = 0; s < 38; s++) {
+          ctx.fillStyle = `rgba(255,255,255,${0.25 + ((tick + s * 7) % 15) / 22})`;
+          ctx.fillRect((s * 89) % W, (s * 23) % 104, s % 4 === 0 ? 2 : 1, s % 4 === 0 ? 2 : 1);
         }
-        ctx.fillStyle = "rgba(254, 243, 199, 0.14)";
+        ctx.fillStyle = "rgba(254, 243, 199, 0.16)";
         ctx.beginPath();
-        ctx.arc(820, 64, 46, 0, Math.PI * 2);
+        ctx.arc(820, 62, 52, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#fef3c7";
         ctx.beginPath();
-        ctx.arc(820, 64, 24, 0, Math.PI * 2);
+        ctx.arc(820, 62, 24, 0, Math.PI * 2);
         ctx.fill();
 
-        // Marble Balustrade & Colonnade
+        // Marble Garden Colonnade & Ivy-Draped Pergola
         ctx.fillStyle = "#475569";
-        ctx.fillRect(0, 108, W, 12);
-        for (let bx = 20; bx < W; bx += 44) {
+        ctx.fillRect(0, 108, W, 14);
+        for (let bx = 24; bx < W; bx += 52) {
           ctx.fillStyle = "#64748b";
-          ctx.fillRect(bx, 90, 10, 20);
+          ctx.fillRect(bx, 76, 12, 34);
+          ctx.fillStyle = "#16a34a";
+          ctx.beginPath();
+          ctx.arc(bx + 6, 86, 7, 0, Math.PI * 2);
+          ctx.fill();
         }
 
-        // Lush Grass & Stone Walkways
-        ctx.fillStyle = "#163626";
-        ctx.fillRect(0, 120, W, H - 120);
-        ctx.fillStyle = "#475569";
-        ctx.fillRect(430, 120, 100, H - 120);
-        ctx.fillRect(0, 286, W, 68);
+        // Rich Emerald Lawn + Manicured Hedges
+        ctx.fillStyle = "#123022";
+        ctx.fillRect(0, 122, W, H - 122);
+        for (const [hx, hy, hw, hh] of [
+          [70, 148, 170, 26],
+          [720, 148, 170, 26],
+          [70, 420, 170, 26],
+          [720, 420, 170, 26],
+        ]) {
+          ctx.fillStyle = "#0b2418";
+          ctx.fillRect(hx, hy, hw, hh);
+          ctx.fillStyle = "#166534";
+          ctx.fillRect(hx + 3, hy + 2, hw - 6, hh - 8);
+        }
 
-        // Tiered Marble Fountain with Animated Water
+        // Cobblestone Crossways with Stone Edging
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(424, 122, 112, H - 122);
+        ctx.fillRect(0, 280, W, 76);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(432, 122, 96, H - 122);
+        ctx.fillRect(0, 288, W, 60);
+
+        // 3-Tiered Marble Fountain with Animated Water Spray & Ripples
         ctx.fillStyle = "#94a3b8";
         ctx.beginPath();
-        ctx.ellipse(480, 320, 62, 28, 0, 0, Math.PI * 2);
+        ctx.ellipse(480, 318, 68, 32, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#0ea5e9";
+        ctx.fillStyle = "#0284c7";
         ctx.beginPath();
-        ctx.ellipse(480, 320, 50, 21, 0, 0, Math.PI * 2);
+        ctx.ellipse(480, 318, 56, 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#cbd5e1";
+        ctx.beginPath();
+        ctx.ellipse(480, 304, 24, 11, 0, 0, Math.PI * 2);
         ctx.fill();
         const rip = (tick % 40) / 40;
         ctx.strokeStyle = `rgba(186, 230, 253, ${1 - rip})`;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.ellipse(480, 320, 12 + rip * 36, 5 + rip * 14, 0, 0, Math.PI * 2);
+        ctx.ellipse(480, 318, 16 + rip * 38, 7 + rip * 16, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Rose Bushes & Cypress Trees
-        for (const tx of [160, 300, 660, 800]) {
-          ctx.fillStyle = "#0d261a";
+        // Blooming Rose, Marigold & Lavender Flowerbeds + Weeping Blossom Trees
+        for (const [fx, fy] of [[155, 160], [805, 160], [155, 432], [805, 432]]) {
+          ctx.fillStyle = "#f43f5e";
+          ctx.fillRect(fx - 40, fy, 7, 7);
+          ctx.fillRect(fx + 22, fy + 2, 7, 7);
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillRect(fx - 12, fy - 2, 6, 6);
+          ctx.fillStyle = "#c084fc";
+          ctx.fillRect(fx + 44, fy, 6, 6);
+        }
+        for (const tx of [140, 290, 670, 820]) {
+          ctx.fillStyle = "#0a2217";
           ctx.beginPath();
-          ctx.moveTo(tx, 30);
-          ctx.lineTo(tx + 28, 114);
-          ctx.lineTo(tx - 28, 114);
-          ctx.closePath();
+          ctx.arc(tx, 86, 30, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = "#be123c";
-          ctx.fillRect(tx - 14, 134, 6, 6);
-          ctx.fillRect(tx + 8, 140, 6, 6);
+          ctx.fillStyle = "#15803d";
+          ctx.beginPath();
+          ctx.arc(tx - 6, 80, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#f9a8d4";
+          ctx.fillRect(tx - 10, 74, 4, 4);
+          ctx.fillRect(tx + 8, 86, 4, 4);
+        }
+
+        // Warm Wrought-Iron Garden Lanterns
+        for (const [lx, ly] of [[418, 272], [542, 272], [418, 366], [542, 366]]) {
+          ctx.fillStyle = "rgba(253, 224, 71, 0.2)";
+          ctx.beginPath();
+          ctx.arc(lx, ly, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#fde047";
+          ctx.fillRect(lx - 2, ly - 3, 5, 6);
         }
       }
 

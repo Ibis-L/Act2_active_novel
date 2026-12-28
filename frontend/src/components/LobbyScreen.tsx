@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Crown, KeyRound, Shield, Swords, Users } from "lucide-react";
+import MedievalLoader from "@/components/MedievalLoader";
 import PixelBackdrop from "@/components/PixelBackdrop";
 import { api, AuthMatchResponse } from "@/lib/api";
 
@@ -52,7 +53,13 @@ export default function LobbyScreen({ onJoined }: Props) {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col justify-between overflow-hidden px-4 py-6 sm:px-8 sm:py-8 lg:px-14">
+    <div className="relative flex min-h-screen flex-col justify-between overflow-hidden px-4 py-4 sm:px-8 sm:py-6 lg:px-14">
+      {loading && (
+        <MedievalLoader
+          title="Entering the Citadel"
+          subtitle="Preparing your sealed dossier and summoning the court..."
+        />
+      )}
       <PixelBackdrop scene="citadel" />
       {/* Directional contrast scrim so typography is crisp without hiding the Citadel */}
       <div className="pointer-events-none fixed inset-0 -z-10 bg-gradient-to-r from-[#07050c]/85 via-[#07050c]/35 to-[#07050c]/75" />

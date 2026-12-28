@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crown,
   FileText,
@@ -19,6 +21,7 @@ import {
 import { api } from "@/lib/api";
 import { soundEngine } from "@/lib/sound";
 import CastleCanvas, { RivalPresenceState } from "@/components/CastleCanvas";
+import MedievalLoader from "@/components/MedievalLoader";
 import NpcPortrait from "@/components/NpcPortrait";
 import type { NpcInterviewMeta } from "@/app/page";
 import {
@@ -126,7 +129,10 @@ export default function CastleCourtScreen({
   const [remaining, setRemaining] = useState(snapshot.remaining_seconds);
   const [concluding, setConcluding] = useState(false);
   const [muted, setMuted] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const [historyIdx, setHistoryIdx] = useState<number | null>(null);
+  const [speakOpen, setSpeakOpen] = useState(true);
+  const [typedWordsCount, setTypedWordsCount] = useState<number>(9999);
+  const lastAnimatedMsgIdRef = useRef<string | null>(null);
   const doorSeqRef = useRef(0);
 
   useEffect(() => {
@@ -179,14 +185,50 @@ export default function CastleCourtScreen({
       .catch(() => {});
   }, [selectedNpcId, snapshot.match_id, snapshot.npcs_here, token, messagesByNpc, onSeedNpcHistory]);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messagesByNpc, selectedNpcId, chatOpen]);
-
   const selectedNpc: NPCPresent | undefined = snapshot.npcs_here.find(
     (n) => n.id === selectedNpcId
   );
-  const currentChat = selectedNpcId ? messagesByNpc[selectedNpcId] || [] : [];
+  const currentChat = React.useMemo(
+    () => (selectedNpcId ? messagesByNpc[selectedNpcId] || [] : []),
+    [selectedNpcId, messagesByNpc]
+  );
+
+  // Reset history view when switching NPCs
+  useEffect(() => {
+    setHistoryIdx(null);
+    setSpeakOpen(true);
+  }, [selectedNpcId]);
+
+  // Fast ~155 words/sec frontend typewriter reveal for newly arrived NPC replies (zero backend latency!)
+  const latestMsg = currentChat.length > 0 ? currentChat[currentChat.length - 1] : null;
+  useEffect(() => {
+    if (!latestMsg || latestMsg.role !== "npc") {
+      setTypedWordsCount(9999);
+      return;
+    }
+    if (lastAnimatedMsgIdRef.current === latestMsg.id) {
+      return;
+    }
+    lastAnimatedMsgIdRef.current = latestMsg.id;
+    const words = latestMsg.text.split(" ");
+    if (words.length <= 2) {
+      setTypedWordsCount(words.length);
+      return;
+    }
+    setTypedWordsCount(1);
+    const start = performance.now();
+    const wordsPerMs = 155 / 1000; // ~155 words per second
+    let raf = 0;
+    const step = (now: number) => {
+      const count = Math.min(words.length, Math.max(1, Math.floor((now - start) * wordsPerMs) + 1));
+      setTypedWordsCount(count);
+      if (count < words.length) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [latestMsg]);
 
   const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
   const secs = String(remaining % 60).padStart(2, "0");
@@ -234,6 +276,7 @@ export default function CastleCourtScreen({
     const msgId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     onSeedNpcHistory(selectedNpcId, [...currentChat, { id: msgId, role: "player", text }]);
+    setHistoryIdx(null);
     onSendWsMessage({
       type: "player_message",
       match_id: snapshot.match_id,
@@ -267,6 +310,12 @@ export default function CastleCourtScreen({
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-obsidian">
+      {concluding && (
+        <MedievalLoader
+          title="Summoning the Royal Court"
+          subtitle="All Six Pillars are gathering in the Throne Room to cast their votes..."
+        />
+      )}
       {/* Full-Screen 2D Castle Canvas */}
       <div className="h-full w-full p-2 sm:p-3">
         <CastleCanvas
@@ -365,129 +414,219 @@ export default function CastleCourtScreen({
         )}
       </AnimatePresence>
 
-      {/* Slide-Over NPC Dialogue Drawer */}
+      {/* Classic RPG Bottom Dialogue Box */}
       <AnimatePresence>
-        {chatOpen && selectedNpc && (
-          <motion.aside
-            initial={{ opacity: 0, x: 40 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 40 }}
-            className="royal-panel fixed bottom-4 right-4 top-20 z-30 flex w-[calc(100vw-2rem)] max-w-md flex-col rounded-2xl p-4 backdrop-blur-md"
-          >
-            <div className="flex items-start justify-between gap-2 border-b border-gold/25 pb-3">
-              <div className="flex items-start gap-3">
-                <NpcPortrait npcId={selectedNpc.id} size={48} />
-                <div>
-                  <h3 className="font-serif text-base font-bold text-gold-bright">
-                    {selectedNpc.name}
-                  </h3>
-                  <div className="text-[11px] text-parchment/75">
-                    {selectedNpc.title} · {selectedNpc.personality.slice(0, 3).join(", ")}
+        {chatOpen && selectedNpc && (() => {
+          const activeIndex =
+            historyIdx !== null
+              ? Math.max(0, Math.min(currentChat.length - 1, historyIdx))
+              : currentChat.length - 1;
+          const activeMsg = activeIndex >= 0 ? currentChat[activeIndex] : null;
+          const isViewingHistory = historyIdx !== null && activeIndex < currentChat.length - 1;
+          const waitingOnNpc =
+            !isViewingHistory &&
+            currentChat.length > 0 &&
+            currentChat[currentChat.length - 1].role === "player";
+
+          let displayedText = "";
+          if (activeMsg) {
+            if (activeMsg.role === "npc" && !isViewingHistory && latestMsg?.id === activeMsg.id) {
+              const words = activeMsg.text.split(" ");
+              displayedText = words.slice(0, typedWordsCount).join(" ");
+            } else {
+              displayedText = activeMsg.text;
+            }
+          }
+
+          const meta = interviewByNpc[selectedNpc.id];
+          const st = meta?.status || "pre_interview";
+          const statusLabel =
+            st === "in_interview"
+              ? "In Audience"
+              : st === "won_over"
+                ? "Pledged Support"
+                : st === "terminated_hostile"
+                  ? "Dismissed"
+                  : st === "locked_by_rival"
+                    ? "Won by Rival"
+                    : st === "completed"
+                      ? "Audience Concluded"
+                      : "In Counsel";
+          const badgeCls =
+            st === "in_interview"
+              ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+              : st === "won_over"
+                ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                : st === "terminated_hostile" || st === "locked_by_rival"
+                  ? "border-red-400/60 bg-red-950/50 text-red-200"
+                  : "border-gold/35 bg-black/45 text-parchment/80";
+
+          return (
+            <motion.aside
+              initial={{ opacity: 0, y: 28 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 28 }}
+              className="parchment-scroll fixed inset-x-3 bottom-3 z-30 mx-auto max-w-4xl rounded-sm p-4 shadow-[0_20px_70px_rgba(0,0,0,0.95)] backdrop-blur-md sm:p-5"
+            >
+              <div className="pointer-events-none absolute inset-1.5 border border-gold/25" />
+
+              <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
+                {/* Left Portrait & Noble Crest */}
+                <div className="flex shrink-0 items-center gap-3 sm:w-52 sm:flex-col sm:items-start sm:border-r sm:border-gold/25 sm:pr-3">
+                  <div className="flex items-center gap-3">
+                    <NpcPortrait npcId={selectedNpc.id} size={62} />
+                    <div className="sm:hidden">
+                      <h3 className="font-serif text-base font-bold text-gold-bright">
+                        {selectedNpc.name}
+                      </h3>
+                      <div className="text-xs text-parchment/75">{selectedNpc.title}</div>
+                    </div>
                   </div>
-                  <p className="mt-1 text-[11px] italic leading-snug text-parchment/65">
-                    {({
-                      aldric: "Values long-term stability, administrative discipline, and practical statecraft.",
-                      darius: "Demands martial honour, decisive command, and accountability under pressure.",
-                      cassian: "Scrutinises royal finances, trade exposure, and whether promises balance the ledger.",
-                      isolde: "Measures diplomatic poise, restraint, and fitness to hold foreign alliances.",
-                      seraphina: "Trades in secrets and tests whether you notice misdirection before speaking.",
-                      elowen: "Weighs moral integrity, humility, and genuine care for ordinary citizens.",
-                    } as Record<string, string>)[selectedNpc.id] || selectedNpc.personality.join(", ")}
-                  </p>
-                  {(() => {
-                    const meta = interviewByNpc[selectedNpc.id];
-                    const st = meta?.status || "pre_interview";
-                    const label =
-                      st === "in_interview"
-                        ? "In Audience"
-                        : st === "won_over"
-                          ? "Pledged Support"
-                          : st === "terminated_hostile"
-                            ? "Dismissed"
-                            : st === "locked_by_rival"
-                              ? "Won by Rival"
-                              : st === "completed"
-                                ? "Audience Concluded"
-                                : "In Counsel";
-                    const badgeCls =
-                      st === "in_interview"
-                        ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-                        : st === "won_over"
-                          ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
-                          : st === "terminated_hostile" || st === "locked_by_rival"
-                            ? "border-red-400/60 bg-red-950/50 text-red-200"
-                            : "border-gold/30 bg-black/40 text-parchment/75";
-                    return (
-                      <span className={`mt-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>
-                        {label}
-                      </span>
-                    );
-                  })()}
+                  <div className="hidden sm:block">
+                    <h3 className="font-serif text-sm font-bold text-gold-bright">
+                      {selectedNpc.name}
+                    </h3>
+                    <div className="text-[11px] text-parchment/75">{selectedNpc.title}</div>
+                    <p className="mt-1 text-[11px] italic leading-snug text-parchment/70">
+                      {({
+                        aldric: "Values stability, discipline, and practical statecraft.",
+                        darius: "Demands martial honour and decisive accountability.",
+                        cassian: "Scrutinises royal finances and ledger balance.",
+                        isolde: "Measures diplomatic poise and foreign alliances.",
+                        seraphina: "Trades in secrets and tests for misdirection.",
+                        elowen: "Weighs moral integrity and care for citizens.",
+                      } as Record<string, string>)[selectedNpc.id] || selectedNpc.personality.join(", ")}
+                    </p>
+                  </div>
+                  <span className={`inline-block rounded-sm border px-2 py-0.5 font-serif text-[10px] font-semibold ${badgeCls}`}>
+                    {statusLabel}
+                  </span>
+                </div>
+
+                {/* Right: Active Speech + History Controls + Speak Bar */}
+                <div className="flex min-w-0 flex-1 flex-col justify-between">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-h-[84px] flex-1 pr-2">
+                      {currentChat.length === 0 ? (
+                        <p className="text-sm italic text-parchment/65">
+                          Address {selectedNpc.name} to open your audience.
+                        </p>
+                      ) : waitingOnNpc ? (
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-semibold text-gold/80">
+                            You: <span className="font-normal text-parchment/90">&ldquo;{activeMsg?.text}&rdquo;</span>
+                          </div>
+                          <p className="text-sm italic text-gold-bright/85">
+                            {selectedNpc.name} weighs your words...
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="mb-1 flex items-center gap-2 font-serif text-[10px] font-bold uppercase tracking-wider text-gold/80">
+                            <span>
+                              {activeMsg?.role === "player" ? "Your Words" : selectedNpc.name}
+                            </span>
+                            {isViewingHistory && (
+                              <span className="rounded-sm bg-gold/20 px-1.5 py-0.5 text-gold-bright">
+                                Chronicle {activeIndex + 1} / {currentChat.length} (Read-Only)
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-sm leading-relaxed sm:text-base ${
+                              activeMsg?.guardrail_flagged
+                                ? "text-red-200"
+                                : activeMsg?.role === "player"
+                                  ? "italic text-parchment/90"
+                                  : "text-[#faf3e3]"
+                            }`}
+                          >
+                            {displayedText}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => setChatOpen(false)}
+                      aria-label="Close dialogue"
+                      className="rounded-sm border border-gold/35 p-1.5 text-parchment/75 hover:border-gold hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Bottom Bar: < / > Chronicle Navigation + Speak Input */}
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gold/20 pt-2.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={currentChat.length <= 1 || activeIndex <= 0}
+                        onClick={() => setHistoryIdx(Math.max(0, activeIndex - 1))}
+                        aria-label="Previous speech"
+                        className="rounded-sm border border-gold/40 bg-black/55 p-1.5 text-gold-bright hover:border-gold disabled:opacity-35"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={currentChat.length <= 1 || activeIndex >= currentChat.length - 1}
+                        onClick={() => {
+                          const next = activeIndex + 1;
+                          setHistoryIdx(next >= currentChat.length - 1 ? null : next);
+                        }}
+                        aria-label="Next speech"
+                        className="rounded-sm border border-gold/40 bg-black/55 p-1.5 text-gold-bright hover:border-gold disabled:opacity-35"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                      {isViewingHistory && (
+                        <button
+                          type="button"
+                          onClick={() => setHistoryIdx(null)}
+                          className="ml-1 rounded-sm border border-gold/45 bg-gold/15 px-2 py-1 font-serif text-[10px] font-bold uppercase text-gold-bright hover:bg-gold/25"
+                        >
+                          Live
+                        </button>
+                      )}
+                    </div>
+
+                    {!isViewingHistory && (
+                      speakOpen ? (
+                        <form onSubmit={handleSend} className="flex flex-1 gap-2">
+                          <input
+                            type="text"
+                            value={inputText}
+                            onChange={(e) => setInputText(e.target.value)}
+                            placeholder={`Speak to ${selectedNpc.name}...`}
+                            className="min-w-0 flex-1 rounded-sm border border-gold/40 bg-black/60 px-3 py-1.5 text-sm text-parchment outline-none focus:border-gold-bright"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!inputText.trim()}
+                            className="royal-button flex items-center gap-1.5 rounded-sm px-3.5 py-1.5 font-serif text-xs uppercase tracking-wider"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            Speak
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSpeakOpen(true)}
+                          className="royal-button ml-auto flex items-center gap-1.5 rounded-sm px-4 py-1.5 font-serif text-xs uppercase tracking-wider"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Speak
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
-              <button
-                onClick={() => setChatOpen(false)}
-                className="rounded-lg border border-gold/30 p-1.5 text-parchment/75 hover:border-gold hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="my-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
-              {currentChat.length === 0 && (
-                <div className="flex h-full items-center justify-center px-4 text-center">
-                  <p className="text-xs italic text-parchment/55">
-                    Address {selectedNpc.name} to open your audience.
-                  </p>
-                </div>
-              )}
-              {currentChat.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex ${m.role === "player" ? "justify-end" : "justify-start"}`}
-                >
-                  <div
-                    className={`max-w-[85%] rounded-xl px-3.5 py-2 text-xs leading-relaxed sm:text-sm ${
-                      m.role === "player"
-                        ? "border border-gold/40 bg-gold/20 text-parchment"
-                        : m.guardrail_flagged
-                          ? "border border-red-400/45 bg-red-950/45 text-red-100"
-                          : "border border-parchment/20 bg-black/55 text-parchment/95"
-                    }`}
-                  >
-                    <p>{m.text}</p>
-                  </div>
-                </div>
-              ))}
-              {currentChat.length > 0 && currentChat[currentChat.length - 1].role === "player" && (
-                <div className="flex justify-start">
-                  <div className="rounded-xl border border-gold/25 bg-black/45 px-3.5 py-2 text-xs italic text-gold/80">
-                    {selectedNpc.name} weighs your words...
-                  </div>
-                </div>
-              )}
-              <div ref={chatEndRef} />
-            </div>
-
-            <form onSubmit={handleSend} className="flex gap-2 border-t border-gold/20 pt-3">
-              <input
-                type="text"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder={`Speak to ${selectedNpc.name}...`}
-                className="flex-1 rounded-xl border border-gold/35 bg-black/55 px-3.5 py-2 text-sm text-parchment outline-none focus:border-gold"
-              />
-              <button
-                type="submit"
-                disabled={!inputText.trim()}
-                className="royal-button flex items-center gap-1 rounded-xl px-4 py-2 text-xs"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send
-              </button>
-            </form>
-          </motion.aside>
-        )}
+            </motion.aside>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Mobile Touch D-Pad */}

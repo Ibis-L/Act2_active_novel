@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, Crown, Sparkles } from "lucide-react";
 import NpcPortrait from "@/components/NpcPortrait";
+import MedievalLoader from "@/components/MedievalLoader";
 import PixelBackdrop from "@/components/PixelBackdrop";
 import { api } from "@/lib/api";
 import { soundEngine } from "@/lib/sound";
@@ -50,7 +51,13 @@ export default function PrologueScreen({ snapshot, token, onStarted }: Props) {
   };
 
   return (
-    <div className="relative mx-auto flex min-h-screen max-w-5xl items-center justify-center p-4 sm:p-6">
+    <div className="relative mx-auto flex min-h-screen max-w-5xl items-center justify-center p-3 sm:p-5">
+      {loading && (
+        <MedievalLoader
+          title="Opening the Throne Room"
+          subtitle="The Six Pillars are taking their places..."
+        />
+      )}
       <PixelBackdrop scene="throne_hall" />
       <div className="pointer-events-none fixed inset-0 -z-10 bg-black/50" />
       <motion.div

@@ -22,6 +22,7 @@ import {
   Swords,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import MedievalLoader from "@/components/MedievalLoader";
 import PixelBackdrop from "@/components/PixelBackdrop";
 import { LegacyCard, PlayerSafeSnapshot } from "@/types/game";
 
@@ -160,7 +161,7 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
           type="button"
           onClick={() => toggleCard(card)}
           style={{ backfaceVisibility: "hidden" }}
-          className={`group relative flex min-h-[345px] w-full flex-col justify-between overflow-hidden rounded-2xl border-2 bg-gradient-to-b p-3.5 text-left transition-shadow ${
+          className={`group relative flex min-h-[250px] w-full flex-col justify-between overflow-hidden rounded-xl border-2 bg-gradient-to-b p-3 text-left transition-shadow ${
             isSelected
               ? "border-gold-bright shadow-[0_0_35px_rgba(245,215,127,0.45)] ring-2 ring-gold/40"
               : `${frameTheme.border} shadow-[0_14px_30px_rgba(0,0,0,0.65)] hover:border-gold-bright/80`
@@ -198,9 +199,9 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
           </div>
 
           {/* Central Engraved Artwork Medallion */}
-          <div className="relative z-10 my-2 flex justify-center">
+          <div className="relative z-10 my-1.5 flex justify-center">
             <div
-              className={`flex h-20 w-20 items-center justify-center rounded-full border-2 shadow-inner ${frameTheme.medallion}`}
+              className={`flex h-14 w-14 items-center justify-center rounded-full border-2 shadow-inner ${frameTheme.medallion}`}
             >
               <CardEmblem id={card.id} />
             </div>
@@ -324,10 +325,16 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-6">
+    <div className="relative flex min-h-screen items-center justify-center overflow-x-hidden p-3 sm:p-4">
+      {loading && (
+        <MedievalLoader
+          title="Sealing Your Royal Dossier"
+          subtitle="Weighing your legacy and unearthing past scandals..."
+        />
+      )}
       <PixelBackdrop scene="war_table" />
       <div className="pointer-events-none fixed inset-0 -z-10 bg-black/45" />
-      <div className="royal-panel relative w-full max-w-6xl rounded-sm p-6 shadow-[0_24px_70px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-8">
+      <div className="royal-panel relative w-full max-w-6xl rounded-sm p-4 shadow-[0_24px_70px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-5">
         <div className="pointer-events-none absolute inset-2 border border-gold/25" />
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gold/25 pb-4">
           <div>
@@ -387,21 +394,8 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
           </div>
         </div>
 
-        {/* Ornate Stacked Royal Deck */}
-        <div className="mt-5 flex justify-center">
-          <div className="relative flex h-20 w-14 items-center justify-center">
-            <div className="absolute inset-0 translate-x-2 translate-y-2 rounded-lg border border-gold/35 bg-[#191122]" />
-            <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg border border-gold/50 bg-[#231830]" />
-            <div className="relative flex h-full w-full flex-col items-center justify-center rounded-lg border-2 border-gold-bright/85 bg-gradient-to-br from-[#351f42] via-[#1c1026] to-[#120b18] shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
-              <div className="pointer-events-none absolute inset-1 rounded border border-gold/35" />
-              <Crown className="h-5 w-5 text-gold-bright" />
-              <span className="mt-0.5 text-[7px] font-bold tracking-widest text-gold/80">ELDORIA</span>
-            </div>
-          </div>
-        </div>
-
         {/* 3D Dealt Playing Cards */}
-        <div className="mt-5 min-h-[355px]" style={{ perspective: "1400px" }}>
+        <div className="mt-4 min-h-[265px]" style={{ perspective: "1400px" }}>
           <AnimatePresence mode="wait">
             <motion.div
               key={round}
@@ -409,14 +403,14 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
             >
               {activeRoundCards.map((card, idx) => renderPlayingCard(card, idx))}
             </motion.div>
           </AnimatePresence>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-gold/20 bg-black/40 px-4 py-2.5 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-sm border border-gold/20 bg-black/45 px-3.5 py-2 text-xs">
           <span className="font-semibold text-gold">Selected Cards:</span>
           {selectedCards.length === 0 ? (
             <span className="italic text-parchment/50">Click cards above to place them in your hand...</span>
