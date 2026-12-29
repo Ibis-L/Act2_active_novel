@@ -188,16 +188,16 @@ export default function HomePage() {
           api.getMatch(matchId, token).then(setSnapshot).catch(() => {});
         } else if (msg.type === "npc_token") {
           const { npc_id, message_id, token: tok } = msg.payload;
-          const streamId = `stream_${message_id}`;
+          const stableId = `npc_${message_id}`;
           setMessagesByNpc((prev) => {
             const list = prev[npc_id] || [];
-            const idx = list.findIndex((m) => m.id === streamId);
+            const idx = list.findIndex((m) => m.id === stableId);
             if (idx === -1) {
               return {
                 ...prev,
                 [npc_id]: [
                   ...list,
-                  { id: streamId, role: "npc", npc_id, text: tok, streaming: true },
+                  { id: stableId, role: "npc", npc_id, text: tok, streaming: true },
                 ],
               };
             }
@@ -233,12 +233,12 @@ export default function HomePage() {
               },
             }));
           }
-          const streamId = `stream_${message_id}`;
+          const stableId = `npc_${message_id}`;
           setMessagesByNpc((prev) => {
             const list = prev[npc_id] || [];
-            const idx = list.findIndex((m) => m.id === streamId);
+            const idx = list.findIndex((m) => m.id === stableId);
             const finalMsg: ChatMessage = {
-              id: `npc_${message_id}`,
+              id: stableId,
               role: "npc",
               npc_id,
               npc_name,

@@ -201,34 +201,38 @@ export default function CastleCourtScreen({
 
   // Natural ~15 words/sec frontend typewriter reveal for newly arrived NPC replies (zero backend latency!)
   const latestMsg = currentChat.length > 0 ? currentChat[currentChat.length - 1] : null;
+  const latestMsgId = latestMsg?.role === "npc" ? latestMsg.id : null;
+  const latestMsgText = latestMsg?.role === "npc" ? latestMsg.text : "";
+  const latestMsgStreaming = Boolean(latestMsg?.streaming);
+  const latestMsgTextRef = useRef(latestMsgText);
+  latestMsgTextRef.current = latestMsgText;
+  const latestMsgStreamingRef = useRef(latestMsgStreaming);
+  latestMsgStreamingRef.current = latestMsgStreaming;
+
   useEffect(() => {
-    if (!latestMsg || latestMsg.role !== "npc") {
+    if (!latestMsgId) {
       setTypedWordsCount(9999);
       return;
     }
-    if (lastAnimatedMsgIdRef.current === latestMsg.id) {
+    if (lastAnimatedMsgIdRef.current === latestMsgId) {
       return;
     }
-    lastAnimatedMsgIdRef.current = latestMsg.id;
-    const words = latestMsg.text.split(" ");
-    if (words.length <= 2) {
-      setTypedWordsCount(words.length);
-      return;
-    }
+    lastAnimatedMsgIdRef.current = latestMsgId;
     setTypedWordsCount(1);
     const start = performance.now();
     const wordsPerMs = 15 / 1000; // ~15 words per second natural speaking pace
     let raf = 0;
     const step = (now: number) => {
-      const count = Math.min(words.length, Math.max(1, Math.floor((now - start) * wordsPerMs) + 1));
+      const totalWords = latestMsgTextRef.current.split(" ").length;
+      const count = Math.min(totalWords, Math.max(1, Math.floor((now - start) * wordsPerMs) + 1));
       setTypedWordsCount(count);
-      if (count < words.length) {
+      if (count < totalWords || latestMsgStreamingRef.current) {
         raf = requestAnimationFrame(step);
       }
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [latestMsg]);
+  }, [latestMsgId]);
 
   const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
   const secs = String(remaining % 60).padStart(2, "0");

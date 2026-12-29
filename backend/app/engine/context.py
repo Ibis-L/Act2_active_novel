@@ -52,10 +52,15 @@ async def assemble_npc_context(
 
     mins = max(0, remaining_seconds) // 60
     secs = max(0, remaining_seconds) % 60
+    last_npc_reply = next(
+        (t.text for t in reversed(npc_state.recent_turns) if t.role == "npc"),
+        None,
+    )
     continuity_note = (
         f"RETURNING EXCHANGE: You have already spoken with {profile.display_name} {npc_state.times_spoken} time(s). "
         "Continue naturally from your prior exchanges and remembered promises—do NOT repeat your opening greeting."
-        if npc_state.times_spoken > 0
+        + (f'\nYOUR PREVIOUS REPLY WAS: "{last_npc_reply}" — Do NOT repeat its opening sentence or phrasing.' if last_npc_reply else "")
+        if npc_state.times_spoken > 0 or last_npc_reply
         else "FIRST EXCHANGE: Respond naturally to what the candidate actually said. If they simply greet you, greet them back in character and invite them to state their purpose before pressing them."
     )
 

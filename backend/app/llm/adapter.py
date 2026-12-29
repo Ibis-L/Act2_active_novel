@@ -632,9 +632,10 @@ class LLMAdapter:
         player_answer: str,
         eval_result: InterviewEvalResult,
         next_question_prompt: Optional[str],
-        outcome: str,  # "continue" | "won_over" | "terminated_hostile" | "completed"
+        outcome: str,  # "start" | "continue" | "won_over" | "terminated_hostile" | "completed"
         on_token: Optional[Callable[[str], Awaitable[None]]] = None,
         groq_api_key_override: Optional[str] = None,
+        conversation_history: Optional[List[Dict[str, str]]] = None,
     ) -> str:
         """Generate in-character reaction to the candidate's answer + transition to next question or verdict."""
         provider = self.settings.llm_provider.lower()
@@ -670,12 +671,13 @@ class LLMAdapter:
             )
 
         if provider != "fallback" and (not self._key_invalid.get(provider) or groq_api_key_override):
+            msgs = conversation_history if conversation_history else [{"role": "user", "content": player_answer}]
             try:
                 if on_token is not None and provider in ("groq", "cerebras", "openai"):
                     text = await self._stream_openai_dialogue(
                         provider,
                         system_prompt + f"\n\nINTERVIEW DIRECTIVE:\n{directive}",
-                        [{"role": "user", "content": player_answer}],
+                        msgs,
                         on_token,
                         groq_api_key_override=groq_api_key_override,
                     )
@@ -683,7 +685,7 @@ class LLMAdapter:
                         return text
                 raw = await self._call_provider(
                     system_prompt=system_prompt + f"\n\nINTERVIEW DIRECTIVE:\n{directive}",
-                    messages=[{"role": "user", "content": player_answer}],
+                    messages=msgs,
                     task="dialogue",
                     json_mode=False,
                     temperature=0.6,

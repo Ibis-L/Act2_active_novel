@@ -65,6 +65,16 @@ export const api = {
   getMatch: (matchId: string, token: string) =>
     req<PlayerSafeSnapshot>(`/api/matches/${matchId}`, {}, token),
 
+  lockDraftRound1: (matchId: string, token: string, selectedCardIds: string[]) =>
+    req<PlayerSafeSnapshot>(
+      `/api/matches/${matchId}/draft/round1`,
+      {
+        method: "POST",
+        body: JSON.stringify({ selected_card_ids: selectedCardIds }),
+      },
+      token
+    ),
+
   submitDraft: (matchId: string, token: string, selectedCardIds: string[]) =>
     req<PlayerSafeSnapshot>(
       `/api/matches/${matchId}/draft`,

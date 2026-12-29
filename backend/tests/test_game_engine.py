@@ -394,3 +394,82 @@ async def _async_test_byok_groq_key_isolation_and_cleanup_on_end() -> None:
     assert await store.get_match(match.match_id) is None
     assert await store.get_match_by_room_code(match.room_code) is None
     await store.close()
+
+
+def test_forward_only_draft_round1_lock() -> None:
+    asyncio.run(_async_test_forward_only_draft_round1_lock())
+
+
+async def _async_test_forward_only_draft_round1_lock() -> None:
+    settings = Settings(use_inmemory_store=True, llm_provider="fallback")
+    store = InMemoryStore(settings)
+    await store.init()
+    coord = MatchCoordinator(store, LLMAdapter(settings), settings)
+
+    match, p1 = await coord.create_match("Prince Damian", solo_ai_opponent=True)
+    r1_picks = [c.id for c in p1.profile.draft_round_1[:2]]
+    _, updated_p1 = await coord.lock_draft_round_1(match.match_id, p1.player_id, r1_picks)
+    assert updated_p1.profile.draft_round_1_locked is True
+    assert updated_p1.profile.draft_round_1_picks == r1_picks
+
+    # Cannot revisit or re-lock Round 1
+    with pytest.raises(ValueError, match="already locked"):
+        await coord.lock_draft_round_1(match.match_id, p1.player_id, [p1.profile.draft_round_1[3].id])
+
+    # Cannot swap Round 1 cards during final submission
+    bad_final = [p1.profile.draft_round_1[3].id, p1.profile.draft_round_1[4].id] + [
+        c.id for c in p1.profile.draft_round_2[:3]
+    ]
+    with pytest.raises(ValueError, match="locked"):
+        await coord.submit_draft(match.match_id, p1.player_id, bad_final)
+
+    # Valid submission with locked Round 1 picks + Round 2 picks succeeds
+    good_final = r1_picks + [c.id for c in p1.profile.draft_round_2[:3]]
+    _, sealed_p1 = await coord.submit_draft(match.match_id, p1.player_id, good_final)
+    assert sealed_p1.profile.draft_completed is True
+
+    # Cannot re-submit after draft is sealed
+    with pytest.raises(ValueError, match="already sealed"):
+        await coord.submit_draft(match.match_id, p1.player_id, good_final)
+    await store.close()
+
+
+def test_npc_multi_turn_no_repetition() -> None:
+    asyncio.run(_async_test_npc_multi_turn_no_repetition())
+
+
+async def _async_test_npc_multi_turn_no_repetition() -> None:
+    settings = Settings(use_inmemory_store=True, llm_provider="fallback", rate_limit_max_tokens=10)
+    store = InMemoryStore(settings)
+    await store.init()
+    coord = MatchCoordinator(store, LLMAdapter(settings), settings)
+
+    match, p1 = await coord.create_match("Prince Damian", solo_ai_opponent=True)
+    picks = [c.id for c in p1.profile.draft_round_1[:3] + p1.profile.draft_round_2[:2]]
+    await coord.submit_draft(match.match_id, p1.player_id, picks)
+    await coord.start_active_session(match.match_id)
+    await coord.move_player(match.match_id, p1.player_id, LocationId.WAR_COUNCIL)
+
+    prompts = [
+        "hi",
+        "I want stability and order for Eldoria.",
+        "I will audit the northern lords and balance the realm's budget.",
+        "I will appoint independent magistrates to oversee every decree.",
+    ]
+    npc_replies: list[str] = []
+    for idx, text in enumerate(prompts):
+        ok, _ = await coord.enqueue_player_message(
+            match.match_id, p1.player_id, NpcId.ALDRIC, f"rep_{idx}", text
+        )
+        assert ok
+        await store._stream_queues[(match.match_id, NpcId.ALDRIC.value)].join()
+        st = await store.get_npc_state(match.match_id, NpcId.ALDRIC, p1.player_id)
+        latest_npc = [t.text for t in st.recent_turns if t.role == "npc"][-1]
+        npc_replies.append(latest_npc)
+
+    # Every reply must be unique and never repeat the opening sentence
+    assert len(npc_replies) == len(set(npc_replies))
+    opening_sentence = npc_replies[0].split(".")[0]
+    for later in npc_replies[1:]:
+        assert not later.startswith(opening_sentence)
+    await store.close()

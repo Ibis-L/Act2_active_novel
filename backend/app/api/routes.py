@@ -196,6 +196,22 @@ async def get_match_state(
     return _build_player_safe_snapshot(coordinator, match, player)
 
 
+@router.post("/api/matches/{match_id}/draft/round1")
+async def lock_draft_round_1(
+    body: DraftCardsRequest,
+    auth: tuple[MatchState, PlayerSession] = Depends(get_authenticated_player),
+    coordinator: MatchCoordinator = Depends(get_coordinator),
+) -> Dict[str, Any]:
+    match, player = auth
+    try:
+        updated_match, updated_player = await coordinator.lock_draft_round_1(
+            match.match_id, player.player_id, body.selected_card_ids
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _build_player_safe_snapshot(coordinator, updated_match, updated_player)
+
+
 @router.post("/api/matches/{match_id}/draft")
 async def submit_draft(
     body: DraftCardsRequest,

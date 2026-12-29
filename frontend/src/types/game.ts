@@ -55,6 +55,8 @@ export interface CandidateProfile {
   scandal_cards: ScandalCard[];
   draft_round_1: LegacyCard[];
   draft_round_2: LegacyCard[];
+  draft_round_1_locked?: boolean;
+  draft_round_1_picks?: string[];
   draft_completed: boolean;
 }
 

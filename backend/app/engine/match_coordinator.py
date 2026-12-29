@@ -314,6 +314,31 @@ class MatchCoordinator:
             )
             return match, p2
 
+    async def lock_draft_round_1(
+        self, match_id: str, player_id: str, selected_card_ids: List[str]
+    ) -> Tuple[MatchState, PlayerSession]:
+        """Lock Round 1 picks so the player cannot return to or modify Round 1."""
+        async with self.store.match_lock(match_id):
+            match = await self.store.get_match(match_id)
+            if not match or player_id not in match.players:
+                raise ValueError("Invalid match or player")
+            if match.phase != MatchPhase.DRAFTING:
+                raise ValueError("Drafting is no longer active")
+            player = match.players[player_id]
+            if player.profile.draft_completed or player.profile.draft_round_1_locked:
+                raise ValueError("Round 1 is already locked and cannot be revisited or modified")
+
+            round1_ids = {c.id for c in player.profile.draft_round_1}
+            if len(selected_card_ids) > 5 or len(set(selected_card_ids)) != len(selected_card_ids):
+                raise ValueError("Invalid Round 1 card selection")
+            if any(cid not in round1_ids for cid in selected_card_ids):
+                raise ValueError("Round 1 selection may only contain Round 1 cards")
+
+            player.profile.draft_round_1_picks = list(selected_card_ids)
+            player.profile.draft_round_1_locked = True
+            await self.store.save_match(match)
+            return match, player
+
     async def submit_draft(
         self, match_id: str, player_id: str, selected_card_ids: List[str]
     ) -> Tuple[MatchState, PlayerSession]:
@@ -323,7 +348,13 @@ class MatchCoordinator:
                 raise ValueError("Invalid match or player")
             player = match.players[player_id]
             if player.profile.draft_completed:
-                return match, player
+                raise ValueError("Draft is already sealed and cannot be modified")
+
+            round1_ids = {c.id for c in player.profile.draft_round_1}
+            if player.profile.draft_round_1_locked:
+                submitted_r1 = {cid for cid in selected_card_ids if cid in round1_ids}
+                if submitted_r1 != set(player.profile.draft_round_1_picks):
+                    raise ValueError("Round 1 selections are locked and cannot be modified")
 
             allowed = {c.id: c for c in (player.profile.draft_round_1 + player.profile.draft_round_2)}
             if len(set(selected_card_ids)) != 5 or any(cid not in allowed for cid in selected_card_ids):
@@ -797,6 +828,7 @@ class MatchCoordinator:
                 outcome=outcome,
                 on_token=on_token,
                 groq_api_key_override=player_groq_key,
+                conversation_history=messages,
             )
 
             def _mutate_interview(current: NPCCandidateState) -> NPCCandidateState:
@@ -896,6 +928,7 @@ class MatchCoordinator:
                     outcome="start",
                     on_token=on_token,
                     groq_api_key_override=player_groq_key,
+                    conversation_history=messages,
                 )
             else:
                 intro_dialogue = "Let us speak plainly of the succession, Your Highness."

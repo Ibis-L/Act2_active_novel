@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Anchor,
-  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
@@ -64,10 +63,24 @@ function CardEmblem({ id }: { id: string }) {
 
 export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
   const profile = snapshot.player.profile;
-  const [round, setRound] = useState<1 | 2>(1);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [round, setRound] = useState<1 | 2>(profile.draft_round_1_locked ? 2 : 1);
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    profile.draft_round_1_locked ? profile.draft_round_1_picks || [] : []
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (profile.draft_round_1_locked) {
+      setRound(2);
+      const locked = profile.draft_round_1_picks || [];
+      setSelectedIds((prev) => {
+        const r2Ids = new Set(profile.draft_round_2.map((c) => c.id));
+        const keptR2 = prev.filter((id) => r2Ids.has(id));
+        return Array.from(new Set([...locked, ...keptR2]));
+      });
+    }
+  }, [profile.draft_round_1_locked, profile.draft_round_1_picks, profile.draft_round_2]);
 
   const allPresented = [...profile.draft_round_1, ...profile.draft_round_2];
   const selectedCards = allPresented.filter((c) => selectedIds.includes(c.id));
@@ -80,11 +93,26 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
 
   const toggleCard = (card: LegacyCard) => {
     if (profile.draft_completed) return;
+    if (round === 2 && (profile.draft_round_1_picks || []).includes(card.id)) return;
     setSelectedIds((prev) => {
       if (prev.includes(card.id)) return prev.filter((id) => id !== card.id);
       if (prev.length >= 5) return prev;
       return [...prev, card.id];
     });
+  };
+
+  const handleLockRound1 = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const updated = await api.lockDraftRound1(snapshot.match_id, token, selectedIds);
+      onUpdated(updated);
+      setRound(2);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to lock Round 1");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleConfirm = async () => {
@@ -349,31 +377,15 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
               {round === 1 ? "Round I — Draw Your Early Deeds" : "Round II — Claim Your Defining Triumphs"}
             </h2>
             <p className="mt-1 text-sm italic text-parchment/80">
-              Choose 5 deeds across both deals. Switch freely between Deal I and Deal II before sealing.
+              {round === 1
+                ? "Select cards from Deal I. Once you advance to Deal II, Round I is permanently sealed."
+                : "Round I is sealed. Complete your hand of 5 deeds from Deal II."}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Top Deal I / Deal II Switcher */}
-            <div className="flex rounded-sm border border-gold/45 bg-black/55 p-1">
-              <button
-                type="button"
-                onClick={() => setRound(1)}
-                className={`rounded-sm px-3 py-1 font-serif text-xs font-bold transition ${
-                  round === 1 ? "bg-gold text-obsidian" : "text-parchment/75 hover:text-gold-bright"
-                }`}
-              >
-                Deal I
-              </button>
-              <button
-                type="button"
-                onClick={() => setRound(2)}
-                className={`rounded-sm px-3 py-1 font-serif text-xs font-bold transition ${
-                  round === 2 ? "bg-gold text-obsidian" : "text-parchment/75 hover:text-gold-bright"
-                }`}
-              >
-                Deal II
-              </button>
+            <div className="rounded-sm border border-gold/35 bg-black/55 px-3 py-1.5 font-serif text-xs font-bold text-gold-bright">
+              {round === 1 ? "Deal I • Active" : "Deal I Locked • Deal II"}
             </div>
 
             <div className="flex items-center gap-4 rounded-sm border border-gold/35 bg-black/55 px-4 py-2">
@@ -432,24 +444,14 @@ export default function DraftingScreen({ snapshot, token, onUpdated }: Props) {
           </p>
         )}
 
-        <div className="mt-6 flex items-center justify-between">
-          {round === 2 ? (
-            <button
-              onClick={() => setRound(1)}
-              className="flex items-center gap-2 rounded-xl border border-gold/35 bg-black/45 px-4 py-2.5 text-xs font-semibold text-parchment hover:border-gold"
-            >
-              <ArrowLeft className="h-4 w-4" /> Return to Deal I
-            </button>
-          ) : (
-            <div />
-          )}
-
+        <div className="mt-5 flex items-center justify-end">
           {round === 1 ? (
             <button
-              onClick={() => setRound(2)}
-              className="royal-button flex items-center gap-2 rounded-xl px-6 py-3 text-sm"
+              disabled={loading}
+              onClick={handleLockRound1}
+              className="royal-button flex items-center gap-2 rounded-sm px-6 py-3 font-serif text-sm uppercase tracking-wider"
             >
-              Deal Round II <ArrowRight className="h-4 w-4" />
+              Lock Deal I &amp; Proceed to Deal II <ArrowRight className="h-4 w-4" />
             </button>
           ) : (
             <button

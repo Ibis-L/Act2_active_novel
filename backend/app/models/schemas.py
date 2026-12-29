@@ -112,6 +112,8 @@ class CandidateProfile(BaseModel):
     scandal_cards: List[ScandalCard] = Field(default_factory=list)
     draft_round_1: List[LegacyCard] = Field(default_factory=list)
     draft_round_2: List[LegacyCard] = Field(default_factory=list)
+    draft_round_1_locked: bool = False
+    draft_round_1_picks: List[str] = Field(default_factory=list)
     draft_completed: bool = False
 
 
